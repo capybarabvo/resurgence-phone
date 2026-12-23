@@ -1,0 +1,744 @@
+package dev.resurgence.phone.client;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.List;
+import java.util.Random;
+
+/** The rules of the games played for points. No drawing and no Minecraft in here. */
+final class Solo {
+	private Solo() {}
+
+	// ---- blocks on an 8x8 field ----
+
+	static final class Blocks {
+		static final int SIZE = 8;
+		private static final String[] SHAPES = {"#", "##", "#/#", "###", "#/#/#", "####", "#/#/#/#", "#####", "#/#/#/#/#", "##/##", "###/###", "##/##/##", "###/###/###",
+				"#./##", ".#/##", "##/#.", "##/.#", "#../#../###", "..#/..#/###", "###/#../#..", "###/..#/..#", "#./#./##", ".#/.#/##", "##/#./#.", "##/.#/.#",
+				"###/#..", "###/..#", "#../###", "..#/###", ".#./###", "###/.#.", "#./##/#.", ".#/##/.#", ".##/##.", "##./.##", "#./##/.#", ".#/##/#."};
+
+		/** Filled cells as x + y * 100. */
+		record Piece(List<int[]> cells, int w, int h, int color) {}
+
+		final int[][] field = new int[SIZE][SIZE];
+		final Piece[] tray = new Piece[3];
+		int score, combo, lastLines;
+		boolean over;
+		private final Random random;
+
+		Blocks(Random random) {
+			this.random = random;
+			deal();
+		}
+
+		private Piece piece(int shape) {
+			String[] rows = SHAPES[shape].split("/");
+			List<int[]> cells = new ArrayList<>();
+			for (int y = 0; y < rows.length; y++) for (int x = 0; x < rows[y].length(); x++) if (rows[y].charAt(x) == '#') cells.add(new int[] {x, y});
+			return new Piece(cells, rows[0].length(), rows.length, 1 + random.nextInt(6));
+		}
+
+		/** Three new pieces; at least one has a place. */
+		private void deal() {
+			for (int tries = 0; tries < 60; tries++) {
+				for (int i = 0; i < 3; i++) tray[i] = piece(random.nextInt(SHAPES.length));
+				if (canPlay()) return;
+			}
+			tray[random.nextInt(3)] = piece(0);
+		}
+
+		boolean fits(Piece p, int x, int y) {
+			for (int[] c : p.cells) {
+				int cx = x + c[0], cy = y + c[1];
+				if (cx < 0 || cy < 0 || cx >= SIZE || cy >= SIZE || field[cy][cx] != 0) return false;
+			}
+			return true;
+		}
+
+		private boolean canPlay() {
+			for (Piece p : tray) if (p != null) for (int y = 0; y < SIZE; y++) for (int x = 0; x < SIZE; x++) if (fits(p, x, y)) return true;
+			return false;
+		}
+
+		/** Rows (0-7) and columns (8-15) that would be full with this piece here. */
+		List<Integer> full(Piece p, int x, int y) {
+			boolean[][] on = new boolean[SIZE][SIZE];
+			for (int r = 0; r < SIZE; r++) for (int c = 0; c < SIZE; c++) on[r][c] = field[r][c] != 0;
+			if (p != null) for (int[] c : p.cells) on[y + c[1]][x + c[0]] = true;
+			List<Integer> out = new ArrayList<>();
+			for (int i = 0; i < SIZE; i++) {
+				boolean row = true, col = true;
+				for (int k = 0; k < SIZE; k++) {
+					row &= on[i][k];
+					col &= on[k][i];
+				}
+				if (row) out.add(i);
+				if (col) out.add(8 + i);
+			}
+			return out;
+		}
+
+		boolean place(int slot, int x, int y) {
+			Piece p = tray[slot];
+			if (over || p == null || !fits(p, x, y)) return false;
+			for (int[] c : p.cells) field[y + c[1]][x + c[0]] = p.color;
+			tray[slot] = null;
+			List<Integer> lines = full(null, 0, 0);
+			for (int l : lines) for (int k = 0; k < SIZE; k++) if (l < 8) field[l][k] = 0; else field[k][l - 8] = 0;
+			lastLines = lines.size();
+			combo = lines.isEmpty() ? 0 : combo + 1;
+			score += p.cells.size() + 10 * lines.size() * (lines.size() + 1) / 2 * Math.max(1, combo);
+			if (tray[0] == null && tray[1] == null && tray[2] == null) deal();
+			over = !canPlay();
+			return true;
+		}
+	}
+
+	// ---- snake ----
+
+	static final class Snake {
+		static final int W = 16, H = 17;
+		final Deque<int[]> body = new ArrayDeque<>();
+		int[] food;
+		int dx = 1, dy, score;
+		boolean over;
+		private final Deque<int[]> turns = new ArrayDeque<>();
+		private final Random random;
+		/** One apple in ten is golden and counts three. */
+		boolean golden;
+
+		Snake(Random random) {
+			this.random = random;
+			for (int i = 0; i < 4; i++) body.addFirst(new int[] {3 + i, H / 2});
+			feed();
+		}
+
+		private void feed() {
+			List<int[]> free = new ArrayList<>();
+			for (int x = 0; x < W; x++) for (int y = 0; y < H; y++) if (!on(x, y)) free.add(new int[] {x, y});
+			if (free.isEmpty()) over = true;
+			else food = free.get(random.nextInt(free.size()));
+			golden = random.nextInt(10) == 0;
+		}
+
+		boolean on(int x, int y) {
+			for (int[] c : body) if (c[0] == x && c[1] == y) return true;
+			return false;
+		}
+
+		/** Keeps up to two turns, so two quick keys both count. */
+		void turn(int x, int y) {
+			int[] last = turns.isEmpty() ? new int[] {dx, dy} : turns.peekLast();
+			if (turns.size() < 2 && (last[0] != x || last[1] != y) && (last[0] != -x || last[1] != -y)) turns.add(new int[] {x, y});
+		}
+
+		/** Milliseconds between two steps; shorter as the snake grows. */
+		int pace() {
+			return Math.max(70, 165 - (body.size() - 4) * 2);
+		}
+
+		void step() {
+			if (over) return;
+			if (!turns.isEmpty()) {
+				int[] t = turns.poll();
+				dx = t[0];
+				dy = t[1];
+			}
+			int x = body.peekFirst()[0] + dx, y = body.peekFirst()[1] + dy;
+			boolean eats = x == food[0] && y == food[1];
+			int[] tail = eats ? null : body.pollLast();
+			if (x < 0 || y < 0 || x >= W || y >= H || on(x, y)) {
+				if (tail != null) body.addLast(tail);
+				over = true;
+				return;
+			}
+			body.addFirst(new int[] {x, y});
+			if (eats) {
+				score += golden ? 3 : 1;
+				feed();
+			}
+		}
+	}
+
+	// ---- falling pieces ----
+
+	static final class Tetro {
+		static final int W = 10, H = 20;
+		/** Four rotations of each piece as cells in a 4x4 box, in the order I O T S Z J L. */
+		private static final int[][] BASE = {{0, 1, 1, 1, 2, 1, 3, 1}, {1, 0, 2, 0, 1, 1, 2, 1}, {1, 0, 0, 1, 1, 1, 2, 1}, {1, 0, 2, 0, 0, 1, 1, 1}, {0, 0, 1, 0, 1, 1, 2, 1}, {0, 0, 0, 1, 1, 1, 2, 1}, {2, 0, 0, 1, 1, 1, 2, 1}};
+		final int[][] field = new int[H][W];
+		int kind, turn, x, y, held = -1, score, lines;
+		boolean over, swapped;
+		private final List<Integer> bag = new ArrayList<>();
+		private final Random random;
+
+		Tetro(Random random) {
+			this.random = random;
+			spawn(draw());
+		}
+
+		private int draw() {
+			while (bag.size() < 5) {
+				List<Integer> next = new ArrayList<>(List.of(0, 1, 2, 3, 4, 5, 6));
+				Collections.shuffle(next, random);
+				bag.addAll(next);
+			}
+			return bag.removeFirst();
+		}
+
+		int next(int i) {
+			return bag.get(i);
+		}
+
+		static int[][] cells(int kind, int turn) {
+			int box = kind == 0 ? 3 : 2;
+			int[][] out = new int[4][2];
+			for (int i = 0; i < 4; i++) {
+				int cx = BASE[kind][i * 2], cy = BASE[kind][i * 2 + 1];
+				if (kind != 1) for (int t = 0; t < (turn & 3); t++) {
+					int old = cx;
+					cx = box - cy;
+					cy = old;
+				}
+				out[i][0] = cx;
+				out[i][1] = cy;
+			}
+			return out;
+		}
+
+		private void spawn(int k) {
+			kind = k;
+			turn = 0;
+			x = 3;
+			y = k == 0 ? -1 : 0;
+			if (!free(x, y, turn)) over = true;
+			while (bag.size() < 5) {
+				List<Integer> more = new ArrayList<>(List.of(0, 1, 2, 3, 4, 5, 6));
+				Collections.shuffle(more, random);
+				bag.addAll(more);
+			}
+		}
+
+		boolean free(int px, int py, int t) {
+			for (int[] c : cells(kind, t)) {
+				int cx = px + c[0], cy = py + c[1];
+				if (cx < 0 || cx >= W || cy >= H || cy >= 0 && field[cy][cx] != 0) return false;
+			}
+			return true;
+		}
+
+		boolean move(int d) {
+			if (over || !free(x + d, y, turn)) return false;
+			x += d;
+			return true;
+		}
+
+		boolean rotate() {
+			if (over) return false;
+			int t = turn + 1 & 3;
+			for (int[] kick : new int[][] {{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {-1, -1}, {1, -1}, {-2, 0}, {2, 0}}) {
+				if (free(x + kick[0], y + kick[1], t)) {
+					x += kick[0];
+					y += kick[1];
+					turn = t;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/** One row down; returns the completed rows when the piece settles, -1 while it falls. */
+		int down() {
+			if (over) return 0;
+			if (free(x, y + 1, turn)) {
+				y++;
+				return -1;
+			}
+			return settle();
+		}
+
+		int drop() {
+			if (over) return 0;
+			int to = ghost();
+			score += (to - y) * 2;
+			y = to;
+			return settle();
+		}
+
+		int ghost() {
+			int to = y;
+			while (free(x, to + 1, turn)) to++;
+			return to;
+		}
+
+		void hold() {
+			if (over || swapped) return;
+			int old = held;
+			held = kind;
+			spawn(old < 0 ? draw() : old);
+			swapped = true;
+		}
+
+		int level() {
+			return 1 + lines / 10;
+		}
+
+		int pace() {
+			return Math.max(60, (int) (850 * Math.pow(0.82, level() - 1)));
+		}
+
+		private int settle() {
+			for (int[] c : cells(kind, turn)) {
+				if (y + c[1] < 0) {
+					over = true;
+					return 0;
+				}
+				field[y + c[1]][x + c[0]] = kind + 1;
+			}
+			int full = 0;
+			for (int r = H - 1; r >= 0; r--) {
+				if (Arrays.stream(field[r]).allMatch(v -> v != 0)) {
+					for (int k = r; k > 0; k--) field[k] = field[k - 1];
+					field[0] = new int[W];
+					full++;
+					r++;
+				}
+			}
+			score += new int[] {0, 100, 300, 500, 800}[full] * level();
+			lines += full;
+			swapped = false;
+			spawn(draw());
+			return full;
+		}
+	}
+
+	// ---- merging ores on a 4x4 field ----
+
+	static final class Merge {
+		static final int SIZE = 4, TOP = 12;
+		/** 0 empty, then the ores from the poorest to the richest. */
+		final int[] cells = new int[SIZE * SIZE];
+		/** The last move for the animation: from, to, ore. */
+		final List<int[]> slides = new ArrayList<>();
+		final List<Integer> merged = new ArrayList<>();
+		int score, spawned = -1;
+		boolean over;
+		private final Random random;
+
+		Merge(Random random) {
+			this.random = random;
+			spawn();
+			spawn();
+		}
+
+		private void spawn() {
+			List<Integer> free = new ArrayList<>();
+			for (int i = 0; i < cells.length; i++) if (cells[i] == 0) free.add(i);
+			spawned = free.get(random.nextInt(free.size()));
+			cells[spawned] = random.nextInt(10) == 0 ? 2 : 1;
+		}
+
+		boolean move(int dx, int dy) {
+			if (over || !push(dx, dy)) return false;
+			spawn();
+			over = stuck();
+			return true;
+		}
+
+		private boolean push(int dx, int dy) {
+			slides.clear();
+			merged.clear();
+			boolean moved = false;
+			for (int line = 0; line < SIZE; line++) {
+				int to = 0, last = 0;
+				for (int i = 0; i < SIZE; i++) {
+					int from = cell(line, i, dx, dy), ore = cells[from];
+					if (ore == 0) continue;
+					cells[from] = 0;
+					int before = to == 0 ? -1 : cell(line, to - 1, dx, dy), target;
+					if (last == ore && ore < TOP) {
+						target = before;
+						cells[target] = ore + 1;
+						score += 1 << ore + 1;
+						merged.add(target);
+						last = 0; // only once for each move
+					} else {
+						target = cell(line, to++, dx, dy);
+						cells[target] = ore;
+						last = ore;
+					}
+					slides.add(new int[] {from, target, ore});
+					moved |= from != target;
+				}
+			}
+			return moved;
+		}
+
+		/** The i-th cell of a line, counted from the wall towards which everything moves. */
+		private static int cell(int line, int i, int dx, int dy) {
+			int k = dx + dy > 0 ? SIZE - 1 - i : i;
+			return dx != 0 ? line * SIZE + k : k * SIZE + line;
+		}
+
+		private boolean stuck() {
+			for (int i = 0; i < cells.length; i++) {
+				if (cells[i] == 0) return false;
+				if (cells[i] == TOP) continue;
+				if (i % SIZE < SIZE - 1 && cells[i] == cells[i + 1] || i + SIZE < cells.length && cells[i] == cells[i + SIZE]) return false;
+			}
+			return true;
+		}
+
+		int richest() {
+			return Arrays.stream(cells).max().orElse(0);
+		}
+	}
+
+	// ---- the flying chicken ----
+
+	static final class Flap {
+		static final double W = 148, H = 214, AT = 42, WIDE = 24, GAP = 66, RADIUS = 6;
+		double y = H / 2, speed;
+		/** Left edge, middle of the gap, 1 when already counted. */
+		final List<double[]> columns = new ArrayList<>();
+		int score;
+		boolean over, flying;
+		double way;
+		private final Random random;
+
+		Flap(Random random) {
+			this.random = random;
+		}
+
+		void flap() {
+			if (over) return;
+			flying = true;
+			speed = -112;
+		}
+
+		double pace() {
+			return Math.min(84, 58 + score * 0.6);
+		}
+
+		void step(double dt) {
+			if (over || !flying) return;
+			speed = Math.min(190, speed + 390 * dt);
+			y += speed * dt;
+			way += pace() * dt;
+			if (columns.isEmpty() || columns.getLast()[0] < W - 84) {
+				double low = GAP / 2 + 16, middle = low + random.nextDouble() * (H - 2 * low);
+				// never further from the last one than the chicken can fly
+				if (!columns.isEmpty()) middle = Math.clamp(middle, columns.getLast()[1] - 46, columns.getLast()[1] + 46);
+				columns.add(new double[] {W + 6, middle, 0});
+			}
+			for (double[] c : columns) {
+				c[0] -= pace() * dt;
+				if (c[2] == 0 && c[0] + WIDE < AT - RADIUS) {
+					c[2] = 1;
+					score++;
+				}
+				boolean beside = AT + RADIUS > c[0] && AT - RADIUS < c[0] + WIDE;
+				if (beside && (y - RADIUS < c[1] - GAP / 2 || y + RADIUS > c[1] + GAP / 2)) over = true;
+			}
+			columns.removeIf(c -> c[0] < -WIDE - 6);
+			if (y > H - RADIUS) {
+				y = H - RADIUS;
+				over = true;
+			}
+			if (y < RADIUS) {
+				y = RADIUS;
+				speed = Math.max(0, speed);
+			}
+		}
+	}
+
+	// ---- the race on the rails ----
+
+	static final class Run {
+		static final int FENCE = 0, GATE = 1, TRAIN = 2;
+		static final int EMERALD = 0, MAGNET = 1, TOTEM = 2;
+		static final double AHEAD = 62, JUMP = 0.64, ROLL = 0.58;
+
+		/** Something to avoid: starts at z and goes on for its length. */
+		static final class Block {
+			final int kind, lane;
+			final double z, length;
+			boolean done;
+
+			Block(int kind, int lane, double z, double length) {
+				this.kind = kind;
+				this.lane = lane;
+				this.z = z;
+				this.length = length;
+			}
+		}
+
+		/** Something to pick up. */
+		static final class Prize {
+			final int kind, lane;
+			final double z, y;
+
+			Prize(int kind, int lane, double z, double y) {
+				this.kind = kind;
+				this.lane = lane;
+				this.z = z;
+				this.y = y;
+			}
+		}
+
+		final List<Block> blocks = new ArrayList<>();
+		final List<Prize> prizes = new ArrayList<>();
+		/** Lanes are -1, 0 and 1; x slides from one to the other. */
+		int lane, from, emeralds;
+		double x, y, way, time;
+		double air = -1, roll, stumble, magnet, ghost;
+		boolean totem, over;
+		/** Events of the last steps, for the sounds; the screen clears them. */
+		int picked, bumps, saved, power;
+		private double next = 26;
+		private int safe, sincePower;
+		private final Random random;
+
+		Run(Random random) {
+			this.random = random;
+			fill();
+		}
+
+		double pace() {
+			return Math.min(27, 12 + way * 0.0085);
+		}
+
+		int score() {
+			return (int) way + emeralds * 2;
+		}
+
+		void side(int d) {
+			if (over || lane + d < -1 || lane + d > 1) return;
+			from = lane;
+			lane += d;
+		}
+
+		void jump() {
+			if (over || air >= 0) return;
+			air = 0;
+			roll = 0;
+		}
+
+		void duck() {
+			if (over) return;
+			air = -1; // from a jump straight to the ground
+			y = 0;
+			roll = ROLL;
+		}
+
+		private void fill() {
+			while (next < way + AHEAD) row();
+		}
+
+		/** One row: at least one lane can always be passed, and it is near the last one that could. */
+		private void row() {
+			double z = next;
+			int go = Math.clamp(safe + random.nextInt(3) - 1, -1, 1);
+			boolean trains = way + z > 90 && random.nextInt(5) < 2;
+			double longest = 1;
+			int pass = -1; // what stands in the lane that can be passed
+			for (int l = -1; l <= 1; l++) {
+				int kind;
+				if (l == go) kind = random.nextInt(3) == 0 ? random.nextInt(2) : -1;
+				else kind = trains ? random.nextInt(4) > 0 ? TRAIN : -1 : random.nextInt(5) - 2;
+				if (kind < 0) continue;
+				if (l == go) pass = kind;
+				double length = kind == TRAIN ? 7 + random.nextInt(9) : 0.8;
+				longest = Math.max(longest, length);
+				blocks.add(new Block(kind, l, z, length));
+			}
+			// emeralds show the way; over a fence they draw the jump
+			if (random.nextInt(4) > 0) {
+				if (pass == FENCE) for (int i = -2; i <= 2; i++) prizes.add(new Prize(EMERALD, go, z + 0.4 + i * 1.5, i == 0 ? 1.7 : Math.abs(i) == 1 ? 1.3 : 0.4));
+				else if (pass < 0) for (int i = 0; i < Math.max(4, longest / 1.8); i++) prizes.add(new Prize(EMERALD, go, z + i * 1.8, 0.4));
+			}
+			double gap = 6 + paceAt(z) * 0.62;
+			if (++sincePower > 9 && random.nextInt(6) == 0) {
+				sincePower = 0;
+				prizes.add(new Prize(random.nextInt(3) == 0 ? TOTEM : MAGNET, go, z + longest + gap / 2, 0.5));
+			}
+			safe = go;
+			next = z + longest + gap;
+		}
+
+		private static double paceAt(double z) {
+			return Math.min(27, 12 + z * 0.0085);
+		}
+
+		void step(double dt) {
+			if (over) return;
+			time += dt;
+			double before = way;
+			way += pace() * dt;
+			double speed = 7.5 * dt;
+			x = Math.abs(lane - x) <= speed ? lane : x + Math.signum(lane - x) * speed;
+			if (air >= 0) {
+				air += dt;
+				double t = air / JUMP;
+				y = t >= 1 ? 0 : 4 * 1.75 * t * (1 - t);
+				if (t >= 1) air = -1;
+			}
+			roll = Math.max(0, roll - dt);
+			stumble = Math.max(0, stumble - dt);
+			magnet = Math.max(0, magnet - dt);
+			ghost = Math.max(0, ghost - dt);
+			fill();
+			for (Block b : blocks) {
+				if (b.done || way < b.z || before > b.z + b.length || Math.abs(x - b.lane) > 0.55) continue;
+				if (b.kind == FENCE && y > 0.75 || b.kind == GATE && roll > 0 || ghost > 0) continue;
+				if (b.kind == TRAIN && before > b.z && lane == b.lane && from != lane) {
+					// against the side of a train: back where one came from; twice in a short time is the end
+					if (stumble > 0) {
+						hit();
+						break;
+					}
+					lane = from;
+					stumble = 5;
+					bumps++;
+				} else if (b.kind != TRAIN || before <= b.z) {
+					hit();
+					b.done = true;
+					break;
+				}
+			}
+			for (int i = prizes.size() - 1; i >= 0; i--) {
+				Prize p = prizes.get(i);
+				double far = p.z - way;
+				boolean near = Math.abs(far) < 0.7 && Math.abs(p.lane - x) < 0.5 && Math.abs(p.y - y) < 1.2;
+				if (near || p.kind == EMERALD && magnet > 0 && far > -0.7 && far < 3) {
+					prizes.remove(i);
+					if (p.kind == EMERALD) {
+						emeralds++;
+						picked++;
+					} else {
+						power++;
+						if (p.kind == MAGNET) magnet = 9;
+						else totem = true;
+					}
+				} else if (far < -5) {
+					prizes.remove(i);
+				}
+			}
+			blocks.removeIf(b -> b.z + b.length < way - 5);
+		}
+
+		private void hit() {
+			if (totem) {
+				totem = false;
+				ghost = 1.6;
+				saved++;
+			} else {
+				over = true;
+			}
+		}
+	}
+
+	// ---- black jack; only play chips ----
+
+	static final class Jack {
+		static final int START = 1000;
+		/** Card: rank 1-13 plus suit * 13. */
+		final List<Integer> mine = new ArrayList<>(), dealer = new ArrayList<>();
+		private List<Integer> deck = new ArrayList<>();
+		int chips, bet, won;
+		boolean playing;
+		/** Key of the last outcome: win, lose, push, natural, bust; empty before the first hand. */
+		String outcome = "";
+		private final Random random;
+
+		Jack(int chips, Random random) {
+			this.chips = chips < 10 ? START : chips;
+			this.random = random;
+		}
+
+		static int rank(int card) {
+			return (card - 1) % 13 + 1;
+		}
+
+		static int suit(int card) {
+			return (card - 1) / 13;
+		}
+
+		static int total(List<Integer> hand) {
+			int sum = 0;
+			boolean ace = false;
+			for (int c : hand) {
+				sum += Math.min(10, rank(c));
+				ace |= rank(c) == 1;
+			}
+			return ace && sum <= 11 ? sum + 10 : sum;
+		}
+
+		void deal(int amount) {
+			if (playing || amount < 1 || amount > chips) return;
+			List<Integer> d = new ArrayList<>();
+			for (int i = 1; i <= 52; i++) d.add(i);
+			Collections.shuffle(d, random);
+			begin(amount, d);
+		}
+
+		/** Starts with a known deck; the first cards go to player, dealer, player, dealer. */
+		void begin(int amount, List<Integer> cards) {
+			deck = new ArrayList<>(cards);
+			mine.clear();
+			dealer.clear();
+			bet = amount;
+			chips -= amount;
+			won = 0;
+			outcome = "";
+			playing = true;
+			for (int i = 0; i < 2; i++) {
+				mine.add(deck.removeFirst());
+				dealer.add(deck.removeFirst());
+			}
+			boolean natural = total(mine) == 21, theirs = total(dealer) == 21;
+			if (natural && theirs) finish("push", bet);
+			else if (natural) finish("natural", bet + bet * 3 / 2);
+			else if (theirs) finish("lose", 0);
+		}
+
+		void hit() {
+			if (!playing) return;
+			mine.add(deck.removeFirst());
+			if (total(mine) > 21) finish("bust", 0);
+			else if (total(mine) == 21) stand();
+		}
+
+		boolean canDouble() {
+			return playing && mine.size() == 2 && chips >= bet;
+		}
+
+		void twice() {
+			if (!canDouble()) return;
+			chips -= bet;
+			bet *= 2;
+			mine.add(deck.removeFirst());
+			if (total(mine) > 21) finish("bust", 0);
+			else stand();
+		}
+
+		void stand() {
+			if (!playing) return;
+			while (total(dealer) < 17) dealer.add(deck.removeFirst());
+			int a = total(mine), b = total(dealer);
+			if (b > 21 || a > b) finish("win", bet * 2);
+			else if (a == b) finish("push", bet);
+			else finish("lose", 0);
+		}
+
+		private void finish(String how, int back) {
+			outcome = how;
+			won = back - bet;
+			chips += back;
+			playing = false;
+		}
+	}
+}

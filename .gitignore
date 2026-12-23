@@ -1,0 +1,10 @@
+.gradle/
+build/
+run/
+.idea/
+.vscode/
+*.iml
+bin/
+*.log
+# i jar pronti restano solo sul PC
+consegna/**/*.jar

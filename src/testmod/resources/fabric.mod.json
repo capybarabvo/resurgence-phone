@@ -1,0 +1,2 @@
+{ "schemaVersion": 1, "id": "resurgence_phone-test", "version": "0", "environment": "client",
+  "entrypoints": { "client": ["dev.resurgence.phone.client.Pilot"] }, "mixins": ["resurgence_phone-test.mixins.json"], "depends": { "resurgence_phone": "*" } }

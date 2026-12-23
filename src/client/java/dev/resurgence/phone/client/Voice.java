@@ -1,0 +1,189 @@
+package dev.resurgence.phone.client;
+
+import dev.resurgence.phone.ResurgencePhone;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.SourceDataLine;
+import javax.sound.sampled.TargetDataLine;
+
+/** The voice of a call. The microphone is open only while a call is connected and not muted. */
+final class Voice {
+	private Voice() {}
+
+	private static final int RATE = 24_000, FRAME = RATE / 50; // 20 ms
+	private static final AudioFormat FORMAT = new AudioFormat(RATE, 16, 1, true, false);
+	private static final int[] STEP = new int[89];
+	private static final int[] INDEX = {-1, -1, -1, -1, 2, 4, 6, 8};
+
+	static {
+		// the standard IMA ADPCM step table
+		String t = "7 8 9 10 11 12 13 14 16 17 19 21 23 25 28 31 34 37 41 45 50 55 60 66 73 80 88 97 107 118 130 143 157 173 190 209 230 253 279 307 337 371 408 449 494 544 598 658 724 796 876 963 1060 1166 1282 1411 1552 1707 1878 2066 2272 2499 2749 3024 3327 3660 4026 4428 4871 5358 5894 6484 7132 7845 8630 9493 10442 11487 12635 13899 15289 16818 18500 20350 22385 24623 27086 29794 32767";
+		String[] s = t.split(" ");
+		for (int i = 0; i < 89; i++) STEP[i] = Integer.parseInt(s[i]);
+	}
+
+	static volatile boolean muted;
+	static volatile float volume = 1;
+	/** Replaced in tests, so that no real microphone or speaker is touched. */
+	static Supplier<short[]> testMicrophone;
+	static Consumer<short[]> testSpeaker;
+
+	private static volatile int session;
+	private static final ConcurrentSkipListMap<Integer, byte[]> INCOMING = new ConcurrentSkipListMap<>();
+
+	static void start(UUID peer) {
+		int mine = ++session;
+		INCOMING.clear();
+		thread("Resurgence Phone microphone", () -> capture(peer, mine));
+		thread("Resurgence Phone speaker", () -> play(mine));
+	}
+
+	static void stop() {
+		session++;
+	}
+
+	static void receive(int seq, byte[] data) {
+		if (data.length == FRAME / 2 + 3 && INCOMING.size() < 100) INCOMING.put(seq, data);
+	}
+
+	private static void thread(String name, Runnable r) {
+		Thread t = new Thread(r, name);
+		t.setDaemon(true);
+		t.start();
+	}
+
+	private static void capture(UUID peer, int mine) {
+		int seq = 0, tail = 0;
+		TargetDataLine line = null;
+		try {
+			byte[] raw = new byte[FRAME * 2];
+			short[] pcm = new short[FRAME];
+			while (session == mine) {
+				if (muted) {
+					if (line != null) {
+						line.close(); // really off: the system's microphone light goes out
+						line = null;
+					}
+					Thread.sleep(50);
+					continue;
+				}
+				if (testMicrophone != null) {
+					pcm = testMicrophone.get();
+					Thread.sleep(20);
+				} else {
+					if (line == null) {
+						line = AudioSystem.getTargetDataLine(FORMAT);
+						line.open(FORMAT, FRAME * 2 * 8);
+						line.start();
+					}
+					if (line.read(raw, 0, raw.length) < raw.length) continue;
+					for (int i = 0; i < FRAME; i++) pcm[i] = (short) (raw[i * 2] & 0xFF | raw[i * 2 + 1] << 8);
+				}
+				long sum = 0;
+				for (short s : pcm) sum += (long) s * s;
+				tail = Math.sqrt(sum / (double) FRAME) > 180 ? 15 : tail - 1; // silence is not sent
+				if (tail > 0) Link.audio(peer, seq, encode(pcm));
+				seq++;
+			}
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		} catch (Exception e) {
+			ResurgencePhone.LOG.warn("Microphone not available", e);
+			net.minecraft.client.Minecraft.getInstance().execute(() -> PhoneUi.toast(PhoneUi.tr("no_microphone")));
+		} finally {
+			if (line != null) line.close();
+		}
+	}
+
+	private static void play(int mine) {
+		SourceDataLine line = null;
+		try {
+			if (testSpeaker == null) {
+				line = AudioSystem.getSourceDataLine(FORMAT);
+				line.open(FORMAT, FRAME * 2 * 6);
+				line.start();
+			}
+			byte[] raw = new byte[FRAME * 2];
+			boolean running = false;
+			while (session == mine) {
+				// start with a small reserve, drop what is too late
+				if (!running && INCOMING.size() < 3) {
+					Thread.sleep(10);
+					continue;
+				}
+				running = true;
+				while (INCOMING.size() > 12) INCOMING.pollFirstEntry();
+				Map.Entry<Integer, byte[]> next = INCOMING.pollFirstEntry();
+				if (next == null) {
+					running = false;
+					continue;
+				}
+				short[] pcm = decode(next.getValue());
+				if (testSpeaker != null) {
+					testSpeaker.accept(pcm);
+					Thread.sleep(18);
+					continue;
+				}
+				float v = volume;
+				for (int i = 0; i < FRAME; i++) {
+					int s = Math.clamp((int) (pcm[i] * v), -32768, 32767);
+					raw[i * 2] = (byte) s;
+					raw[i * 2 + 1] = (byte) (s >> 8);
+				}
+				line.write(raw, 0, raw.length);
+			}
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		} catch (Exception e) {
+			ResurgencePhone.LOG.warn("Speaker not available", e);
+		} finally {
+			if (line != null) line.close();
+		}
+	}
+
+	/** IMA ADPCM, four bits for each sample; every packet stands alone, so a lost one does no harm to the next. */
+	static byte[] encode(short[] pcm) {
+		byte[] out = new byte[3 + FRAME / 2];
+		int value = pcm[0], index = 0, peak = 0;
+		for (int i = 1; i < 32; i++) peak = Math.max(peak, Math.abs(pcm[i] - pcm[i - 1]));
+		while (index < 88 && STEP[index] < peak) index++;
+		out[0] = (byte) value;
+		out[1] = (byte) (value >> 8);
+		out[2] = (byte) index;
+		for (int i = 0; i < FRAME; i++) {
+			int step = STEP[index], diff = pcm[i] - value, code = 0;
+			if (diff < 0) {
+				code = 8;
+				diff = -diff;
+			}
+			int delta = step >> 3;
+			if (diff >= step) { code |= 4; diff -= step; delta += step; }
+			if (diff >= step >> 1) { code |= 2; diff -= step >> 1; delta += step >> 1; }
+			if (diff >= step >> 2) { code |= 1; delta += step >> 2; }
+			value = Math.clamp((code & 8) != 0 ? value - delta : value + delta, -32768, 32767);
+			index = Math.clamp(index + INDEX[code & 7], 0, 88);
+			out[3 + i / 2] |= (byte) (code << (i % 2 * 4));
+		}
+		return out;
+	}
+
+	static short[] decode(byte[] in) {
+		short[] pcm = new short[FRAME];
+		int value = in[0] & 0xFF | in[1] << 8, index = Math.clamp(in[2], 0, 88);
+		for (int i = 0; i < FRAME; i++) {
+			int code = in[3 + i / 2] >> (i % 2 * 4) & 15, step = STEP[index], delta = step >> 3;
+			if ((code & 4) != 0) delta += step;
+			if ((code & 2) != 0) delta += step >> 1;
+			if ((code & 1) != 0) delta += step >> 2;
+			value = Math.clamp((code & 8) != 0 ? value - delta : value + delta, -32768, 32767);
+			index = Math.clamp(index + INDEX[code & 7], 0, 88);
+			pcm[i] = (short) value;
+		}
+		return pcm;
+	}
+}

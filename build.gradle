@@ -1,0 +1,110 @@
+plugins {
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+}
+
+repositories {
+	exclusiveContent {
+		forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
+		filter { includeGroup 'maven.modrinth' }
+	}
+}
+
+loom {
+	splitEnvironmentSourceSets()
+	accessWidenerPath = file('src/main/resources/resurgence_phone.accesswidener')
+	mods {
+		resurgence_phone {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+processResources {
+	def version = project.version
+	inputs.property 'version', version
+	filesMatching('fabric.mod.json') { expand 'version': version }
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+	it.options.encoding = 'UTF-8'
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+// The bridge of Instacraft: a small program of its own, without Minecraft.
+sourceSets {
+	ponte
+}
+tasks.register('ponteJar', Jar) {
+	from sourceSets.ponte.output
+	manifest { attributes 'Main-Class': 'dev.resurgence.phone.ponte.Ponte' }
+	archiveFileName = 'instacraft-ponte.jar'
+	destinationDirectory = layout.buildDirectory.dir('ponte')
+}
+assemble.dependsOn 'ponteJar'
+
+// Test pilot: drives two real clients. Never part of the released jar.
+sourceSets {
+	testmod {
+		compileClasspath += sourceSets.client.compileClasspath + sourceSets.main.output + sourceSets.client.output
+		runtimeClasspath += sourceSets.client.runtimeClasspath + sourceSets.main.output + sourceSets.client.output
+	}
+}
+
+loom.runs {
+	pilot {
+		client()
+		source sourceSets.testmod
+		ideConfigGenerated = false
+	}
+}
+
+tasks.register('writeLaunch') {
+	dependsOn 'testmodClasses', 'classes', 'clientClasses'
+	def run = tasks.named('runPilot')
+	notCompatibleWithConfigurationCache('reads the run task')
+	doLast {
+		def t = run.get()
+		file('build/launch.txt').text = (['-cp', t.classpath.asPath] + t.allJvmArgs + [t.mainClass.get()] + t.args)
+				.collect { '"' + it.toString().replace('\\', '/').replace('"', '\\"') + '"' }.join('\n')
+	}
+}
+
+// Runs the released jar in a normal, non development game.
+tasks.register('testmodJar', Jar) {
+	from sourceSets.testmod.output
+	archiveClassifier = 'testmod-dev'
+	destinationDirectory = layout.buildDirectory.dir('devlibs')
+}
+tasks.register('remapTestmodJar', net.fabricmc.loom.task.RemapJarTask) {
+	dependsOn 'testmodJar'
+	inputFile = tasks.named('testmodJar').flatMap { it.archiveFile }
+	classpath.from sourceSets.testmod.compileClasspath
+	archiveClassifier = 'testmod'
+	destinationDirectory = layout.buildDirectory.dir('testlibs')
+	addNestedDependencies = false
+}
+
+tasks.register('prodClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+	def base = providers.gradleProperty('prodRun').getOrElse('build/prod')
+	def extra = providers.gradleProperty('prodMods').getOrElse('build/prod-mods')
+	mods.from tasks.named('remapTestmodJar'), fileTree(extra)
+	runDir = file(base)
+	jvmArgs.add('-Xmx1800m')
+	programArgs.addAll('--username', 'carla', '--width', '960', '--height', '600')
+}
+dependencies {
+	productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}

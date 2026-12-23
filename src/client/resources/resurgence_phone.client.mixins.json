@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.resurgence.phone.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["GameRendererMixin", "LevelRendererMixin", "ItemInHandRendererMixin", "AvatarRendererMixin", "GuiMixin", "HumanoidModelMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

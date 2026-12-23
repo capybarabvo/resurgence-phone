@@ -1,0 +1,286 @@
+package dev.resurgence.phone.client;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import dev.resurgence.phone.ResurgencePhone;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+
+/** Everything the phone remembers on this computer. The address book is the same on every server. */
+public final class Store {
+	private Store() {}
+
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+	private static final int MAX_MESSAGES = 300, MAX_CALLS = 60;
+	/** Single thread, so files are written in order. */
+	public static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "Resurgence Phone files");
+		t.setDaemon(true);
+		return t;
+	});
+
+	public static final class Settings {
+		public int wallpaper = 0, accent = 0, quality = 1;
+		public String wallpaperPhoto = "";
+		public boolean ringtone = true, silent = false, grid = true, light = false, seasons = true;
+		public List<String> secrets = new ArrayList<>();
+		/** Local port of the direct link; chosen the first time and then kept. */
+		public int port;
+	}
+
+	public static final class Message {
+		public boolean mine;
+		public String id = "", text = "", photo = "";
+		public long time;
+		/** 0 delivered, 1 waiting, 2 failed, 3 sending. */
+		public int status;
+	}
+
+	public static final class Contact {
+		public String name = "", key = "";
+		/** Minecraft account, only for the face and the phone in hand. */
+		public UUID game;
+		public List<String> places = new ArrayList<>();
+		public int unread;
+		public List<Message> messages = new ArrayList<>();
+	}
+
+	public static final class CallEntry {
+		public String id = "", name = "";
+		public boolean outgoing, missed, video;
+		public long time;
+		public int seconds;
+	}
+
+	public static final class Book {
+		public Map<String, Contact> contacts = new LinkedHashMap<>();
+		public List<CallEntry> calls = new ArrayList<>();
+		public int missedCalls;
+	}
+
+	public static Settings settings = new Settings();
+	public static Book book = new Book();
+	private static final Map<String, BufferedImage> THUMBS = new HashMap<>();
+	private static final Map<String, Boolean> ON_DISK = new HashMap<>();
+	private static List<String> album;
+
+	private static Path root;
+
+	static Path root() {
+		if (root == null) root = moveIn(FabricLoader.getInstance().getGameDir());
+		return root;
+	}
+
+	/** The mod was called Echofono before: brings identity, friends and photos along and leaves the old folder untouched. */
+	static Path moveIn(Path game) {
+		Path now = game.resolve("resurgence-phone"), before = game.resolve("echofono"), half = game.resolve("resurgence-phone.part");
+		if (Files.exists(now) || !Files.isDirectory(before)) return now;
+		try (var files = Files.walk(before)) {
+			for (Path p : (Iterable<Path>) files::iterator) {
+				Path to = half.resolve(before.relativize(p).toString());
+				if (Files.isDirectory(p)) Files.createDirectories(to);
+				else Files.copy(p, to, StandardCopyOption.REPLACE_EXISTING);
+			}
+			Files.move(half, now);
+			ResurgencePhone.LOG.info("Copied the data of the old phone to {}", now.getFileName());
+			return now;
+		} catch (IOException | java.io.UncheckedIOException e) {
+			ResurgencePhone.LOG.error("Cannot copy the data of the old phone, using it where it is", e);
+			return before;
+		}
+	}
+
+	public static Path photoDir() {
+		return root().resolve("photos");
+	}
+
+	static void loadSettings() {
+		settings = read(root().resolve("settings.json"), Settings.class, new Settings());
+	}
+
+	static void saveSettings() {
+		write(root().resolve("settings.json"), settings);
+	}
+
+	static void openBook() {
+		book = read(root().resolve("book.json"), Book.class, new Book());
+		book.contacts.values().removeIf(c -> c.key.isEmpty());
+	}
+
+	static void saveBook() {
+		write(root().resolve("book.json"), book);
+	}
+
+	static Vault.Identity readIdentity() {
+		return read(root().resolve("identity.json"), Vault.Identity.class, null);
+	}
+
+	static void writeIdentity(Vault.Identity id) {
+		write(root().resolve("identity.json"), id);
+	}
+
+	static <T> T read(Path file, Class<T> type, T fallback) {
+		if (!Files.isRegularFile(file)) return fallback;
+		try (Reader r = Files.newBufferedReader(file)) {
+			T value = GSON.fromJson(r, type);
+			return value == null ? fallback : value;
+		} catch (Exception e) {
+			ResurgencePhone.LOG.warn("Cannot read {}, starting empty", file.getFileName(), e);
+			return fallback;
+		}
+	}
+
+	static void write(Path file, Object value) {
+		String json = GSON.toJson(value);
+		IO.execute(() -> {
+			try {
+				Files.createDirectories(file.getParent());
+				Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+				try (Writer w = Files.newBufferedWriter(tmp)) {
+					w.write(json);
+				}
+				Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+			} catch (IOException e) {
+				ResurgencePhone.LOG.warn("Cannot write {}", file.getFileName(), e);
+			}
+		});
+	}
+
+	/** The contact, or null when it was removed. */
+	public static Contact contact(UUID id) {
+		return book.contacts.get(id.toString());
+	}
+
+	public static void addMessage(Contact c, Message m) {
+		c.messages.add(m);
+		while (c.messages.size() > MAX_MESSAGES) c.messages.removeFirst();
+		saveBook();
+	}
+
+	public static void addCall(CallEntry e) {
+		book.calls.addFirst(e);
+		while (book.calls.size() > MAX_CALLS) book.calls.removeLast();
+		if (e.missed) book.missedCalls++;
+		saveBook();
+	}
+
+	// ---- photos ----
+
+	/** File names, newest first. Received pictures start with "in_" and stay out of the album until saved. */
+	public static List<String> album() {
+		if (album == null) {
+			album = new ArrayList<>();
+			if (Files.isDirectory(photoDir())) {
+				try (var files = Files.list(photoDir())) {
+					files.map(p -> p.getFileName().toString()).filter(n -> n.endsWith(".jpg") && n.startsWith("echo_"))
+							.sorted(Comparator.reverseOrder()).forEach(album::add);
+				} catch (IOException e) {
+					ResurgencePhone.LOG.warn("Cannot list photos", e);
+				}
+			}
+		}
+		return album;
+	}
+
+	/** Saves a picture and returns its name. The picture is available at once through {@link #photo}. */
+	public static String savePhoto(BufferedImage image, String prefix, float quality) {
+		String name = prefix + System.currentTimeMillis() + ".jpg";
+		THUMBS.put(name, image);
+		if (!prefix.startsWith("in_")) album().addFirst(name);
+		IO.execute(() -> {
+			try {
+				Files.createDirectories(photoDir());
+				Files.write(photoDir().resolve(name), Pictures.toJpeg(image, quality));
+			} catch (IOException e) {
+				ResurgencePhone.LOG.warn("Cannot save photo", e);
+			}
+		});
+		return name;
+	}
+
+	/** True when the picture is in memory or on disk. The disk is asked once for each name. */
+	static boolean exists(String name) {
+		return THUMBS.get(name) != null || ON_DISK.computeIfAbsent(name, n -> Files.isRegularFile(photoDir().resolve(n)));
+	}
+
+	/** Keeps a picture under a fixed name, outside the album. */
+	static void putPhoto(String name, BufferedImage image, byte[] jpeg) {
+		THUMBS.put(name, image);
+		ON_DISK.put(name, true);
+		IO.execute(() -> {
+			try {
+				Files.createDirectories(photoDir());
+				Files.write(photoDir().resolve(name), jpeg);
+			} catch (IOException e) {
+				ResurgencePhone.LOG.warn("Cannot save picture", e);
+			}
+		});
+	}
+
+	/** Reads the picture from memory or from disk, then continues on the game thread. */
+	static void withPhoto(String name, Consumer<BufferedImage> then, Runnable missing) {
+		BufferedImage ready = THUMBS.get(name);
+		if (ready != null) {
+			then.accept(ready);
+			return;
+		}
+		IO.execute(() -> {
+			try {
+				BufferedImage img = Pictures.fromJpeg(Files.readAllBytes(photoDir().resolve(name)), 2048);
+				Minecraft.getInstance().execute(() -> then.accept(img));
+			} catch (IOException e) {
+				Minecraft.getInstance().execute(missing);
+			}
+		});
+	}
+
+	public static void deletePhoto(String name) {
+		album().remove(name);
+		THUMBS.remove(name);
+		ON_DISK.remove(name);
+		IO.execute(() -> {
+			try {
+				Files.deleteIfExists(photoDir().resolve(name));
+			} catch (IOException e) {
+				ResurgencePhone.LOG.warn("Cannot delete photo", e);
+			}
+		});
+	}
+
+	/** Returns the picture, or null while it is loading or when it is missing. */
+	public static BufferedImage photo(String name) {
+		if (THUMBS.containsKey(name)) return THUMBS.get(name);
+		if (name.isEmpty() || name.contains("/") || name.contains("\\")) return null;
+		if (THUMBS.size() > 80) THUMBS.clear();
+		THUMBS.put(name, null);
+		IO.execute(() -> {
+			try {
+				BufferedImage img = Pictures.fromJpeg(Files.readAllBytes(photoDir().resolve(name)), 2048);
+				Minecraft.getInstance().execute(() -> {
+					THUMBS.put(name, img);
+					PhoneUi.dirty();
+				});
+			} catch (IOException e) {
+				ResurgencePhone.LOG.debug("Photo {} not readable", name);
+			}
+		});
+		return null;
+	}
+}

@@ -1,0 +1,379 @@
+package dev.resurgence.phone.client;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.List;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+
+/** Reads commands from cmd.txt in the run folder and answers in out.txt. */
+public class Pilot implements ClientModInitializer {
+	private final ArrayDeque<String> queue = new ArrayDeque<>();
+	private int read, wait;
+	private static long phase, crossings, heard;
+
+	@Override
+	public void onInitializeClient() {
+		// a tone instead of the real microphone, a counter instead of the real speakers
+		Voice.testMicrophone = () -> {
+			short[] pcm = new short[480];
+			for (int i = 0; i < pcm.length; i++) pcm[i] = (short) (6000 * Math.sin(phase++ * 2 * Math.PI * 440 / 24000));
+			return pcm;
+		};
+		Voice.testSpeaker = pcm -> {
+			for (int i = 1; i < pcm.length; i++) if (pcm[i - 1] < 0 && pcm[i] >= 0) crossings++;
+			heard++;
+		};
+		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+	}
+
+	private void tick(Minecraft mc) {
+		try {
+			Path f = Path.of("cmd.txt");
+			if (Files.exists(f)) {
+				List<String> all = Files.readAllLines(f);
+				for (; read < all.size(); read++) queue.add(all.get(read).strip());
+			}
+			if (wait > 0) {
+				wait--;
+				return;
+			}
+			while (!queue.isEmpty() && wait == 0) run(mc, queue.poll());
+		} catch (Throwable t) {
+			say("ERROR " + t);
+			t.printStackTrace();
+		}
+	}
+
+	private static java.util.UUID friend() {
+		return java.util.UUID.fromString(Store.book.contacts.keySet().iterator().next());
+	}
+
+	private static String file(String name) {
+		try {
+			return Files.readString(Path.of(name));
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
+	private static void write(String name, String text) {
+		try {
+			Files.writeString(Path.of(name), text);
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
+	static void say(String s) {
+		try {
+			Files.writeString(Path.of("out.txt"), s + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
+	private static int move(String v) {
+		if (v.length() < 4) return Integer.parseInt(v);
+		return v.charAt(0) - 'a' + (v.charAt(1) - '1') * 8 | v.charAt(2) - 'a' + (v.charAt(3) - '1') * 8 << 6;
+	}
+
+	private void run(Minecraft mc, String line) {
+		if (line.isEmpty()) return;
+		String[] a = line.split(" ", 2);
+		String arg = a.length > 1 ? a[1] : "";
+		switch (a[0]) {
+			case "wait" -> wait = Integer.parseInt(arg);
+			case "world" -> mc.createWorldOpenFlows().createFreshLevel("pilot" + System.currentTimeMillis(),
+					new LevelSettings("Pilot", GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(WorldDataConfiguration.DEFAULT.enabledFeatures()), WorldDataConfiguration.DEFAULT),
+					new WorldOptions(Long.parseLong(arg), true, false), WorldPresets::createNormalWorldDimensions, new TitleScreen());
+			case "lan" -> {
+				mc.getSingleplayerServer().setUsesAuthentication(false);
+				boolean ok = mc.getSingleplayerServer().publishServer(GameType.CREATIVE, true, Integer.parseInt(arg));
+				mc.getSingleplayerServer().setUsesAuthentication(false);
+				say("lan " + ok);
+			}
+			case "join" -> ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(arg), new ServerData("t", arg, ServerData.Type.OTHER), false, null);
+			case "cmd" -> mc.player.connection.sendCommand(arg);
+			case "open" -> PhoneClient.open();
+			case "close" -> mc.screen.onClose();
+			case "stow" -> PhoneView.stowed = !PhoneView.stowed;
+			case "slot" -> mc.player.getInventory().setSelectedSlot(Integer.parseInt(arg));
+			case "look" -> {
+				String[] v = arg.split(" ");
+				mc.player.setYRot(Float.parseFloat(v[0]));
+				mc.player.setXRot(Float.parseFloat(v[1]));
+			}
+			case "view" -> mc.options.setCameraType(net.minecraft.client.CameraType.values()[Integer.parseInt(arg)]);
+			case "app" -> PhoneUi.go(PhoneUi.App.valueOf(arg));
+			case "click" -> {
+				String[] v = arg.split(" ");
+				PhoneUi.mouse(Double.parseDouble(v[0]), Double.parseDouble(v[1]));
+				PhoneUi.press();
+				wait = 4;
+			}
+			// a real mouse event at the window position where that phone point is drawn
+			case "mouse" -> {
+				String[] v = arg.split(" ");
+				double[] o = PhoneView.toScreen(0, 0), e = PhoneView.toScreen(1, 1);
+				double nx = (Double.parseDouble(v[0]) - o[0]) / (e[0] - o[0]), ny = (Double.parseDouble(v[1]) - o[1]) / (e[1] - o[1]);
+				mc.screen.mouseClicked(new net.minecraft.client.input.MouseButtonEvent((nx + 1) / 2 * mc.screen.width, (1 - ny) / 2 * mc.screen.height,
+						new net.minecraft.client.input.MouseButtonInfo(0, 0)), false);
+				wait = 4;
+			}
+			// drag <button> <phone x> <phone y> <dx> <dy> : press, move in ten steps, release, through the game's own mouse handler
+			case "drag" -> {
+				String[] v = arg.split(" ");
+				double[] o = PhoneView.toScreen(0, 0), e = PhoneView.toScreen(1, 1);
+				double sw = mc.getWindow().getScreenWidth(), sh = mc.getWindow().getScreenHeight();
+				double px = ((Double.parseDouble(v[1]) - o[0]) / (e[0] - o[0]) + 1) / 2 * sw, py = (1 - (Double.parseDouble(v[2]) - o[1]) / (e[1] - o[1])) / 2 * sh;
+				double gx = mc.screen.width / sw, gy = mc.screen.height / sh, dx = Double.parseDouble(v[3]) / 10, dy = Double.parseDouble(v[4]) / 10;
+				var info = new net.minecraft.client.input.MouseButtonInfo(Integer.parseInt(v[0]), 0);
+				float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
+				var screen = mc.screen;
+				screen.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(px * gx, py * gy, info), false);
+				for (int i = 1; i <= 10; i++) screen.mouseDragged(new net.minecraft.client.input.MouseButtonEvent((px + dx * i) * gx, (py + dy * i) * gy, info), dx * gx, dy * gy);
+				int locked = org.lwjgl.glfw.GLFW.glfwGetInputMode(mc.getWindow().handle(), org.lwjgl.glfw.GLFW.GLFW_CURSOR);
+				screen.mouseReleased(new net.minecraft.client.input.MouseButtonEvent((px + dx * 10) * gx, (py + dy * 10) * gy, info));
+				int free = org.lwjgl.glfw.GLFW.glfwGetInputMode(mc.getWindow().handle(), org.lwjgl.glfw.GLFW.GLFW_CURSOR);
+				say("drag " + arg + " yaw=" + (mc.player.getYRot() - yaw) + " pitch=" + (mc.player.getXRot() - pitch) + " cursor=" + Integer.toHexString(locked) + ">" + Integer.toHexString(free)
+						+ " app=" + PhoneUi.app + " open=" + PhoneView.open());
+			}
+			// back from the task bar without taking the keyboard from the person at this computer
+			case "show" -> org.lwjgl.system.windows.User32.ShowWindow(org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window(mc.getWindow().handle()), 4);
+			case "hide" -> org.lwjgl.glfw.GLFW.glfwIconifyWindow(mc.getWindow().handle());
+			case "mode" -> PhoneUi.mode = Integer.parseInt(arg);
+			case "ring" -> {
+				CallClient.name = "Prova";
+				CallClient.peer = java.util.UUID.randomUUID();
+				try {
+					var began = CallClient.class.getDeclaredField("began");
+					began.setAccessible(true);
+					began.setLong(null, System.currentTimeMillis());
+				} catch (ReflectiveOperationException e) {
+					say("ERROR " + e);
+				}
+				CallClient.camera = true;
+				Lens.front = true;
+				CallClient.state = arg.equals("on") ? CallClient.State.RINGING : CallClient.State.NONE;
+				PhoneUi.go(arg.equals("on") ? PhoneUi.App.CALL : PhoneUi.App.HOME);
+			}
+			case "type" -> PhoneUi.type(arg);
+			case "erase" -> PhoneUi.erase();
+			case "enter" -> PhoneUi.enter();
+			case "wheel" -> PhoneUi.wheel(Double.parseDouble(arg));
+			case "shot" -> Screenshot.takeScreenshot(mc.getMainRenderTarget(), img -> {
+				try (img) {
+					img.writeToFile(Path.of(arg + ".png"));
+					say("shot " + arg);
+				} catch (java.io.IOException e) {
+					say("ERROR " + e);
+				}
+			});
+			case "stat" -> say(arg + " fps=" + mc.getFps() + " app=" + PhoneUi.app + " call=" + CallClient.state + " sent=" + CallClient.framesSent + " shown=" + CallClient.framesShown
+					+ " passes=" + Lens.passCount + " passMs=" + (Lens.passCount == 0 ? 0 : Lens.passNanos / Lens.passCount / 10000 / 100.0)
+					+ " uiDraws=" + PhoneUi.draws + " uiMs=" + (PhoneUi.draws == 0 ? 0 : PhoneUi.drawNanos / PhoneUi.draws / 10000 / 100.0)
+					+ " photos=" + Store.album().size() + " players=" + (mc.getConnection() == null ? 0 : mc.getConnection().getOnlinePlayers().size())
+					+ " pos=" + (mc.player == null ? "-" : mc.player.blockPosition().toShortString()));
+			case "shaders" -> {
+				try {
+					Class<?> iris = Class.forName("net.irisshaders.iris.Iris");
+					Object cfg = iris.getMethod("getIrisConfig").invoke(null);
+					cfg.getClass().getMethod("setShadersEnabled", boolean.class).invoke(cfg, arg.equals("on"));
+					iris.getMethod("reload").invoke(null);
+					say("shaders " + arg + " pack=" + iris.getMethod("getCurrentPackName").invoke(null));
+				} catch (ReflectiveOperationException e) {
+					say("ERROR " + e + " " + e.getCause());
+				}
+			}
+			case "flash" -> {
+				String[] v = arg.split(" ");
+				Flash.start(v[0], Integer.parseInt(v[1]));
+			}
+			case "wall" -> mc.options.renderDistance().set(Integer.parseInt(arg));
+			case "option" -> {
+				if (arg.equals("nofps")) {
+					mc.options.enableVsync().set(false);
+					mc.options.framerateLimit().set(260);
+				}
+			}
+			// codes go through files, so the clipboard of this computer is never touched
+			case "code" -> {
+				Friends.open();
+				Link.prepareCode();
+				write(arg, Link.code(mc.getUser().getName()));
+				say("code reachable=" + Link.reachable());
+			}
+			case "friend" -> Friends.paste(file(arg));
+			case "join-insta" -> say("insta " + Insta.join(file(arg)));
+			case "invite" -> write(arg, Insta.invite());
+			case "publish" -> say("publish " + Insta.publish(Store.photo(Store.album().getFirst()), arg));
+			case "like" -> Insta.like(Insta.feed.getFirst());
+			case "comment" -> Insta.comment(Insta.feed.getFirst(), arg);
+			case "unpost" -> Insta.delete(Insta.feed.getFirst());
+			case "istat" -> say(arg + " reach=" + Insta.reachable + " posts=" + Insta.feed.size() + " out=" + Insta.state.out.size() + " bad=" + Insta.state.unreadable
+					+ (Insta.feed.isEmpty() ? "" : " top=" + Insta.feed.getFirst().event.text + " likes=" + Insta.feed.getFirst().likes.size() + " comments=" + Insta.feed.getFirst().comments.size() + " photo=" + (Insta.photo(Insta.feed.getFirst()) != null)));
+			case "loss" -> Link.testLoss = Double.parseDouble(arg);
+			case "chat" -> PhoneUi.chat(friend());
+			case "msg" -> PhoneUi.post(friend(), arg, "");
+			case "photo" -> PhoneUi.post(friend(), "", Store.album().getFirst());
+			case "dial" -> CallClient.dial(friend(), arg.equals("video"));
+			case "accept" -> CallClient.accept();
+			case "hangup" -> CallClient.hangup();
+			case "link" -> {
+				Store.Contact c = Store.book.contacts.isEmpty() ? null : Store.contact(friend());
+				say(arg + " online=" + (c != null && Link.online(friend())) + " name=" + (c == null ? "-" : c.name) + " msgs=" + (c == null ? 0 : c.messages.size())
+						+ " last=" + (c == null || c.messages.isEmpty() ? "-" : c.messages.getLast().text + "/" + c.messages.getLast().status + "/" + (c.messages.getLast().photo.isEmpty() ? "" : "photo"))
+						+ " call=" + CallClient.state + " sent=" + CallClient.framesSent + " shown=" + CallClient.framesShown + " kB=" + CallClient.bytesSent / 1000
+						+ " voice=" + heard + " Hz=" + (heard == 0 ? 0 : crossings * 50 / heard) + " slow=" + (c == null ? 0 : Link.pressure(friend()))
+						+ " calls=" + Store.book.calls.size() + " missed=" + Store.book.missedCalls + " toast=" + PhoneUi.toast);
+			}
+			case "screen" -> {
+				PhoneUi.draw();
+				try {
+					var img = new java.awt.image.BufferedImage(480, 960, java.awt.image.BufferedImage.TYPE_INT_RGB);
+					var g = img.createGraphics();
+					g.setColor(new java.awt.Color(0x7A8CA0));
+					g.fillRect(0, 0, 480, 960);
+					g.drawImage(PhoneUi.ui.snapshot(), 0, 0, null);
+					g.dispose();
+					javax.imageio.ImageIO.write(img, "png", new java.io.File(arg + ".png"));
+					say("screen " + arg);
+				} catch (java.io.IOException e) {
+					say("ERROR " + e);
+				}
+			}
+			case "fill" -> {
+				for (String v : arg.split(" ")) Games.state.friends.computeIfAbsent(Store.book.contacts.keySet().iterator().next(), k -> new java.util.HashMap<>()).put(v.split(":")[0], Integer.parseInt(v.split(":")[1]));
+			}
+			case "clip" -> {
+				Store.book.contacts.values().forEach(c -> say("contact " + c.name + " " + c.messages.size()));
+			}
+			// time of one drawing for each app, after a warm-up
+			case "bench" -> {
+				StringBuilder b = new StringBuilder("bench");
+				for (String v : arg.split(" ")) {
+					if (v.startsWith("g:")) GamesUi.open(v.substring(2));
+					else PhoneUi.go(PhoneUi.App.valueOf(v));
+					for (int i = 0; i < 40; i++) PhoneUi.draw();
+					long t = System.nanoTime();
+					for (int i = 0; i < 40; i++) PhoneUi.draw();
+					b.append(" " + v + "=" + (System.nanoTime() - t) / 400_000 / 100.0 + "ms");
+				}
+				say(b.toString());
+			}
+			case "eggs" -> say("eggs " + Store.settings.secrets + " toast=" + PhoneUi.toast);
+			case "say" -> {
+				PhoneUi.input.setLength(0);
+				PhoneUi.type(arg);
+				PhoneUi.enter();
+			}
+			// keys and mouse through the game's own handlers
+			case "keys" -> {
+				for (String v : arg.split(" ")) {
+					var e = new net.minecraft.client.input.KeyEvent(Integer.parseInt(v), 0, 0);
+					mc.screen.keyPressed(e);
+					mc.screen.keyReleased(e);
+				}
+			}
+			// mouse button down at one point of the phone and up at another
+			case "pull" -> {
+				String[] v = arg.split(" ");
+				double[] o = PhoneView.toScreen(0, 0), e = PhoneView.toScreen(1, 1);
+				for (int i = 0; i < 2; i++) {
+					double nx = (Double.parseDouble(v[i * 2]) - o[0]) / (e[0] - o[0]), ny = (Double.parseDouble(v[i * 2 + 1]) - o[1]) / (e[1] - o[1]);
+					var b = new net.minecraft.client.input.MouseButtonEvent((nx + 1) / 2 * mc.screen.width, (1 - ny) / 2 * mc.screen.height, new net.minecraft.client.input.MouseButtonInfo(0, 0));
+					if (i == 0) mc.screen.mouseClicked(b, false);
+					else mc.screen.mouseReleased(b);
+					PhoneUi.draw();
+				}
+			}
+			case "where" -> say(arg + " app=" + PhoneUi.app + " game=" + GamesUi.game + " open=" + PhoneView.open() + " blocks=" + (GamesUi.blocks == null ? "-" : GamesUi.blocks.score) + " merge=" + (GamesUi.merge == null ? "-" : GamesUi.merge.score)
+					+ " snake=" + (GamesUi.snake == null ? "-" : GamesUi.snake.dx + "," + GamesUi.snake.dy) + " tetro=" + (GamesUi.tetro == null ? "-" : GamesUi.tetro.score) + " paused=" + GamesUi.paused + " typed=" + PhoneUi.input);
+			// a key of the game's own settings, as if pressed
+			case "bind" -> net.minecraft.client.KeyMapping.click(com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(Integer.parseInt(arg)));
+			// carries the race on to a distance without crashes
+			case "runto" -> {
+				while (GamesUi.run.way < Double.parseDouble(arg)) {
+					GamesUi.run.ghost = 1;
+					GamesUi.run.step(0.008);
+				}
+				GamesUi.run.ghost = 0;
+			}
+			case "race" -> say(arg + " way=" + (int) GamesUi.run.way + " lane=" + GamesUi.run.lane + " y=" + GamesUi.run.y + " roll=" + GamesUi.run.roll + " gems=" + GamesUi.run.emeralds + " over=" + GamesUi.run.over + " paused=" + GamesUi.paused);
+			case "wear" -> GamesUi.worn = arg.isEmpty() ? null : Friends.skin(java.util.UUID.fromString(arg));
+			case "game" -> GamesUi.open(arg);
+			case "key" -> PhoneUi.key(Integer.parseInt(arg), false);
+			case "release" -> {
+				String[] v = arg.split(" ");
+				PhoneUi.mouse(Double.parseDouble(v[0]), Double.parseDouble(v[1]));
+				PhoneUi.release();
+				wait = 4;
+			}
+			case "hover" -> {
+				String[] v = arg.split(" ");
+				PhoneUi.mouse(Double.parseDouble(v[0]), Double.parseDouble(v[1]));
+			}
+			// plays the open match for both sides, then stops before the end
+			case "auto" -> {
+				Games.Match m = Games.state.matches.getFirst();
+				java.util.Random r = new java.util.Random(3);
+				for (int i = 0; i < Integer.parseInt(arg) && Games.board(m).result() < 0; i++) Games.board(m).play(Games.board(m).think(1, r));
+			}
+			case "phone" -> GamesUi.follow(Games.againstPhone(arg.split(" ")[0], Integer.parseInt(arg.split(" ")[1])).id);
+			case "score" -> say("record " + Games.score(arg.split(" ")[0], Integer.parseInt(arg.split(" ")[1])));
+			case "challenge" -> Games.challenge(friend(), arg.split(" ")[0], Boolean.parseBoolean(arg.split(" ")[1]));
+			case "duel-accept" -> Games.accept(Games.state.matches.getFirst());
+			case "duel-leave" -> Games.leave(Games.state.matches.getFirst());
+			case "move" -> {
+				for (String v : arg.split(" ")) say("move " + v + " " + Games.play(Games.state.matches.getFirst(), move(v)));
+			}
+			// what a dishonest or broken phone could send
+			case "forge" -> {
+				Games.Match m = Games.state.matches.getFirst();
+				Friends.Head h = new Friends.Head();
+				h.id = m.id;
+				h.text = "moves";
+				h.name = m.game;
+				java.util.List<Integer> list = new java.util.ArrayList<>(m.moves);
+				for (String v : arg.split(" ")) list.add(move(v));
+				h.time = list.size();
+				say("forge " + Friends.match(friend(), h, list));
+			}
+			case "match" -> GamesUi.follow(Games.state.matches.getFirst().id);
+			case "unlink" -> Link.remove(friend());
+			case "relink" -> {
+				Store.Contact c = Store.contact(friend());
+				Link.add(Vault.unb64(c.key), c.places, true);
+			}
+			case "note" -> PhoneUi.note(new PhoneUi.Note("chess", GamesUi.color("chess"), "Marco_99", PhoneUi.tr("duel.offer", Games.name("chess")), PhoneUi.App.GAMES, null, "x"));
+			case "light" -> Store.settings.light = arg.equals("on");
+			case "paper" -> Store.settings.wallpaper = Integer.parseInt(arg);
+			case "duel" -> {
+				StringBuilder b = new StringBuilder(arg + " online=" + Link.online(friend()) + " waiting=" + Games.waiting() + " notes=" + PhoneUi.notes.size() + (PhoneUi.notes.isEmpty() ? "" : " [" + PhoneUi.notes.getFirst().title() + ": " + PhoneUi.notes.getFirst().body() + "]"));
+				b.append(" best=" + Games.state.best + " friends=" + Games.state.friends.values() + " rank=");
+				for (Games.Place p : Games.ranking("snake")) b.append(p.name() + ":" + p.score() + " ");
+				b.append(" record=");
+				Games.state.record.forEach((k, v) -> b.append(k.substring(Math.max(0, k.indexOf('/'))) + java.util.Arrays.toString(v)));
+				for (Games.Match m : Games.state.matches) b.append("\n   " + m.game + " " + m.stage + " end=" + m.end + " first=" + m.first + " unsent=" + m.unsent + " moves=" + m.moves + " mine=" + Games.myTurn(m) + " outcome=" + Games.outcome(m));
+				say(b.toString());
+			}
+			case "quit" -> mc.stop();
+			default -> say("? " + line);
+		}
+	}
+}

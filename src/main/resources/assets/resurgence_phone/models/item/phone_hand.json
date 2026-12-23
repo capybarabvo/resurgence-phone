@@ -1,0 +1,119 @@
+{
+ "textures": {
+  "b": "resurgence_phone:item/body",
+  "particle": "resurgence_phone:item/body"
+ },
+ "elements": [
+  {
+   "from": [
+    4,
+    0,
+    7.4
+   ],
+   "to": [
+    12,
+    16,
+    8.6
+   ],
+   "faces": {
+    "south": {
+     "uv": [
+      8.5,
+      0,
+      16,
+      16
+     ],
+     "texture": "#b"
+    },
+    "north": {
+     "uv": [
+      0,
+      0,
+      7.5,
+      16
+     ],
+     "texture": "#b"
+    },
+    "east": {
+     "uv": [
+      7.55,
+      0,
+      8.45,
+      16
+     ],
+     "texture": "#b"
+    },
+    "west": {
+     "uv": [
+      7.55,
+      0,
+      8.45,
+      16
+     ],
+     "texture": "#b"
+    },
+    "up": {
+     "uv": [
+      7.55,
+      0,
+      8.45,
+      8
+     ],
+     "texture": "#b"
+    },
+    "down": {
+     "uv": [
+      7.55,
+      8,
+      8.45,
+      16
+     ],
+     "texture": "#b"
+    }
+   }
+  }
+ ],
+ "display": {
+  "thirdperson_righthand": {
+   "rotation": [
+    -10,
+    180,
+    0
+   ],
+   "translation": [
+    0,
+    3.5,
+    -1
+   ],
+   "scale": [
+    0.55,
+    0.55,
+    0.55
+   ]
+  },
+  "thirdperson_lefthand": {
+   "rotation": [
+    -10,
+    180,
+    0
+   ],
+   "translation": [
+    0,
+    3.5,
+    -1
+   ],
+   "scale": [
+    0.55,
+    0.55,
+    0.55
+   ]
+  },
+  "head": {
+   "translation": [
+    0,
+    8,
+    0
+   ]
+  }
+ }
+}
