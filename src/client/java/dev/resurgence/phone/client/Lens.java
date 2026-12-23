@@ -10,6 +10,7 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.DepthTestFunction;
 import com.mojang.blaze3d.resource.CrossFrameResourcePool;
 import com.mojang.blaze3d.shaders.UniformType;
+import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
@@ -20,7 +21,11 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.resurgence.phone.ResurgencePhone;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Method;
+import java.nio.ByteOrder;
 import java.util.OptionalInt;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.fabricmc.loader.api.FabricLoader;
@@ -140,14 +145,56 @@ public final class Lens {
 		fog = null;
 	}
 
-	/** Reads the current picture back, shrunk by a whole factor. */
-	static void read(int shrink, Consumer<BufferedImage> result) {
-		if (out == null || readyW == 0 || out.width % shrink != 0 || out.height % shrink != 0) return;
-		Screenshot.takeScreenshot(out, shrink, image -> {
-			try (image) {
-				result.accept(Pictures.fromNative(image));
+	private static final ExecutorService READER = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "Resurgence Phone pictures");
+		t.setDaemon(true);
+		return t;
+	});
+	private static final AtomicInteger reading = new AtomicInteger();
+	/** For the tests: how long the game waited for the pictures read back. */
+	static long readCount, readNanos;
+
+	/**
+	 * Reads the current picture back, shrunk by a whole factor; the result comes on another thread. False when it cannot now.
+	 * The game's own screenshot takes the pixels one by one while everything waits, far too slow for a video. With many graphics
+	 * cards that memory is slow however it is read, so another thread does it: the memory may be used by all until it is given back.
+	 */
+	static boolean read(int shrink, Consumer<BufferedImage> result) {
+		if (out == null || readyW == 0 || out.width % shrink != 0 || out.height % shrink != 0 || reading.get() > 3) return false;
+		int w = out.width, h = out.height;
+		long began = System.nanoTime();
+		GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "Resurgence Phone picture",
+				GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_HINT_CLIENT_STORAGE | GpuBuffer.USAGE_COPY_DST, 4L * w * h);
+		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+		reading.incrementAndGet();
+		encoder.copyTextureToBuffer(out.getColorTexture(), buffer, 0, () -> {
+			long back = System.nanoTime();
+			GpuBuffer.MappedView view;
+			try {
+				view = encoder.mapBuffer(buffer, true, false);
+			} catch (RuntimeException e) {
+				reading.decrementAndGet();
+				buffer.close();
+				throw e;
 			}
-		});
+			READER.execute(() -> {
+				int[] px = new int[w * h];
+				try {
+					view.data().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(px);
+				} finally {
+					Minecraft.getInstance().execute(() -> {
+						view.close();
+						buffer.close();
+						reading.decrementAndGet();
+					});
+				}
+				result.accept(Pictures.fromCard(px, w, h, shrink));
+			});
+			readNanos += System.nanoTime() - back;
+		}, 0);
+		readCount++;
+		readNanos += System.nanoTime() - began;
+		return true;
 	}
 
 	private static void pass(GameRenderer renderer, DeltaTracker delta, int w, int h, float extraLight) {

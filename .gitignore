@@ -8,3 +8,7 @@ bin/
 *.log
 # i jar pronti restano solo sul PC
 consegna/**/*.jar
+node_modules/
+.wrangler/
+target/
+ponte-cloudflare/build/

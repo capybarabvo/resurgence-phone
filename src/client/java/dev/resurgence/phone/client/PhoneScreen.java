@@ -83,8 +83,13 @@ public final class PhoneScreen extends Screen {
 		if (event.button() != held) return true;
 		boolean tap = !turning && held == GLFW.GLFW_MOUSE_BUTTON_RIGHT;
 		letGo();
-		if (tap && !PhoneUi.back()) onClose();
+		if (tap && !PhoneUi.back()) away();
 		return true;
+	}
+
+	private void away() {
+		PhoneView.held = Video.on();
+		onClose();
 	}
 
 	private void letGo() {
@@ -96,6 +101,7 @@ public final class PhoneScreen extends Screen {
 	@Override
 	public void removed() {
 		letGo();
+		PhoneUi.mouse(-50, -50);
 	}
 
 	@Override
@@ -114,6 +120,7 @@ public final class PhoneScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (event.isEscape()) {
+			PhoneView.held = Video.on();
 			onClose();
 			return true;
 		}
@@ -129,10 +136,11 @@ public final class PhoneScreen extends Screen {
 			return true;
 		}
 		if (event.key() == GLFW.GLFW_KEY_BACKSPACE) {
-			if (!PhoneUi.back()) onClose();
+			if (!PhoneUi.back()) away();
 			return true;
 		}
 		if (PhoneClient.OPEN.matches(event)) {
+			PhoneView.held = true; // down to the left hand, with the same app
 			onClose();
 			return true;
 		}

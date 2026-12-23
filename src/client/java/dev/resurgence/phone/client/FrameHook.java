@@ -15,5 +15,6 @@ public final class FrameHook {
 	public static void after(GameRenderer renderer, DeltaTracker delta) {
 		Lens.afterWorld(renderer, delta);
 		CallClient.stream();
+		Video.capture();
 	}
 }

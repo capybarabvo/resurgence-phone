@@ -20,7 +20,7 @@ import net.minecraft.world.entity.player.PlayerSkin;
 public final class PhoneUi {
 	private PhoneUi() {}
 
-	enum App { LOCK, HOME, CALLS, CONTACTS, MESSAGES, CHAT, CAMERA, ALBUM, PHOTO, SEND, CLOCK, SETTINGS, CALL, ADD, INSTA, IPOST, ICOMMENTS, IPROFILE, SHADE, DIAL, GAMES, GAME, DUELS, BOARD, RANK }
+	enum App { LOCK, HOME, CALLS, CONTACTS, MESSAGES, CHAT, CAMERA, ALBUM, PHOTO, SEND, CLOCK, SETTINGS, CALL, ADD, INSTA, IPOST, ICOMMENTS, IPROFILE, SHADE, DIAL, GAMES, GAME, DUELS, BOARD, RANK, FILM, GROUP, GATHER }
 
 	private record Person(UUID id, String name, boolean online) {}
 	/** Ref is the match a notification of the games is about. */
@@ -46,7 +46,8 @@ public final class PhoneUi {
 		HOVER = light ? 0x10000000 : 0x16FFFFFF;
 	}
 	static boolean hintSeen;
-	static final String[] MODES = {"photo", "selfie", "portrait"};
+	static final String[] MODES = {"photo", "selfie", "portrait", "video"};
+	private static final int VIDEO = 3;
 	static final String[] FILTERS = {"natural", "warm", "cold", "mono", "sculk"};
 
 	static boolean dirty = true, hoverDirty;
@@ -57,6 +58,12 @@ public final class PhoneUi {
 	private static App under = App.HOME;
 	static double scroll;
 	static UUID chatWith;
+	/** The group on the screen, instead of a friend; null otherwise. */
+	private static String chatGroup;
+	/** For a new group, or new members of the open one. */
+	private static final java.util.Set<UUID> picked = new java.util.LinkedHashSet<>();
+	private static String groupName = "";
+	private static boolean gatherMore;
 	static String photo = "";
 	static App photoBack = App.ALBUM;
 	static boolean pickForChat, pickForInsta, deleteAsked;
@@ -66,6 +73,8 @@ public final class PhoneUi {
 	static final List<Note> notes = new ArrayList<>();
 
 	static int mode, timer;
+	/** The side of the camera for videos; it can change while recording. */
+	static boolean videoFront;
 	static boolean flash;
 	static float zoom = 1;
 	static long watchStart, watchHeld;
@@ -107,13 +116,19 @@ public final class PhoneUi {
 
 	static void go(App next) {
 		if (banner != null && banner.target == next) banner = null;
+		if (app == App.CAMERA && next != App.CAMERA) Video.stop();
+		if (app == App.FILM) Film.close();
+		if (next == App.FILM) Film.open(photo);
 		app = next;
 		appSince = System.currentTimeMillis();
 		scroll = 0;
 		deleteAsked = managing = false;
 		removing = null;
 		InstaUi.reset();
-		if (next == App.CONTACTS || next == App.CHAT || next == App.ADD) Link.hurry();
+		if (next == App.CONTACTS || next == App.CHAT || next == App.ADD) {
+			Link.hurry();
+			Bridge.hurry();
+		}
 		if (next == App.HOME || next == App.CHAT) pickForInsta = false;
 		if (next == App.DIAL) number = "";
 		if (next == App.CALLS) {
@@ -124,6 +139,7 @@ public final class PhoneUi {
 			if (!hintSeen) toast(tr("hint.look"));
 			hintSeen = true;
 			mode = 0;
+			videoFront = false;
 			zoom = 1;
 		}
 		dirty();
@@ -135,11 +151,11 @@ public final class PhoneUi {
 
 	static void callEnded() {
 		// with the phone away the missed call must stay marked as new
-		if (app == App.CALL) go(PhoneView.open() ? App.CALLS : App.LOCK);
+		if (app == App.CALL) go(PhoneView.open() || PhoneView.held ? App.CALLS : App.LOCK);
 	}
 
 	static void lock() {
-		if (!CallClient.active()) go(App.LOCK);
+		if (!CallClient.active() && !PhoneView.held) go(App.LOCK);
 	}
 
 	static void newWorld() {
@@ -155,21 +171,52 @@ public final class PhoneUi {
 		Store.Contact c = Store.contact(id);
 		if (c == null) return;
 		chatWith = id;
+		chatGroup = null;
 		c.unread = 0;
 		Store.saveBook();
 		notes.removeIf(n -> id.equals(n.who));
 		go(App.CHAT);
 	}
 
-	static void onMessage(UUID from, Store.Contact c, Store.Message m, byte[] jpeg) {
-		if (jpeg.length > 0) {
-			try {
-				m.photo = Store.savePhoto(Pictures.fromJpeg(jpeg, 1024), "in_", 0.85F);
-			} catch (IOException e) {
-				m.text = tr("photo_broken");
-			}
+	static void chat(Store.Group g) {
+		chatGroup = g.id;
+		chatWith = null;
+		g.unread = 0;
+		Store.saveBook();
+		notes.removeIf(n -> ("group:" + g.id).equals(n.ref));
+		go(App.CHAT);
+	}
+
+	private static Store.Group group() {
+		return chatGroup == null ? null : Store.book.groups.get(chatGroup);
+	}
+
+	static void onGroupMessage(Store.Group g, Store.Message m, byte[] jpeg) {
+		picture(m, jpeg);
+		Store.addMessage(g.messages, m);
+		if (PhoneView.open() && app == App.CHAT && g.id.equals(chatGroup)) {
+			scroll = 0;
+		} else {
+			g.unread++;
+			String shown = m.photo.isEmpty() ? m.text : tr("a_photo");
+			note(new Note("people", 0xFF8E6BE8, g.name, Store.nameOf(UUID.fromString(m.from)) + ": " + shown, App.CHAT, null, "group:" + g.id));
 		}
-		Store.addMessage(c, m);
+		CallClient.play(SoundEvents.SCULK_CLICKING, 1.3F);
+		dirty();
+	}
+
+	private static void picture(Store.Message m, byte[] jpeg) {
+		if (jpeg.length == 0) return;
+		try {
+			m.photo = Store.savePhoto(Pictures.fromJpeg(jpeg, 1024), "in_", 0.85F);
+		} catch (IOException e) {
+			m.text = tr("photo_broken");
+		}
+	}
+
+	static void onMessage(UUID from, Store.Contact c, Store.Message m, byte[] jpeg) {
+		picture(m, jpeg);
+		Store.addMessage(c.messages, m);
 		String shown = m.photo.isEmpty() ? m.text : tr("a_photo");
 		if (PhoneView.open() && app == App.CHAT && from.equals(chatWith)) {
 			Fx.word(m.text);
@@ -194,6 +241,13 @@ public final class PhoneUi {
 		dirty();
 	}
 
+	/** The matter of a notification is settled. */
+	static void forget(String ref) {
+		notes.removeIf(n -> ref.equals(n.ref));
+		if (banner != null && ref.equals(banner.ref)) banner = null;
+		PhoneHud.forget(ref);
+	}
+
 	static void instaNotice(String who, String text) {
 		note(new Note("insta", 0xFFD6457A, who, text, App.INSTA, null, null));
 		CallClient.play(SoundEvents.SCULK_CLICKING, 1.6F);
@@ -201,7 +255,14 @@ public final class PhoneUi {
 
 	static void follow(Note n) {
 		if (n == banner) banner = null;
-		if (n.target == App.CHAT) {
+		if (n.ref != null && n.ref.startsWith("ask:")) {
+			notes.remove(n);
+			go(App.ADD);
+		} else if (n.ref != null && n.ref.startsWith("group:")) {
+			notes.remove(n);
+			Store.Group g = Store.book.groups.get(n.ref.substring(6));
+			if (g != null) chat(g);
+		} else if (n.target == App.CHAT) {
 			chat(n.who);
 		} else if (n.ref != null) {
 			notes.remove(n);
@@ -218,23 +279,48 @@ public final class PhoneUi {
 
 	static void sendText() {
 		String s = input.toString().strip();
-		if (s.isEmpty() || chatWith == null) return;
+		if (s.isEmpty()) return;
 		input.setLength(0);
-		post(chatWith, s, "");
+		say(s, "");
 		Fx.word(s);
 	}
 
-	static void post(UUID to, String text, String photoName) {
-		Store.Contact c = Store.contact(to);
-		if (c == null) return;
+	/** Into the open conversation. */
+	private static void say(String text, String photoName) {
+		Store.Group g = group();
+		if (g != null) post(g, text, photoName);
+		else if (chatWith != null) post(chatWith, text, photoName);
+	}
+
+	private static Store.Message written(String text, String photoName) {
 		Store.Message m = new Store.Message();
 		m.mine = true;
 		m.id = UUID.randomUUID().toString();
 		m.text = text;
 		m.photo = photoName;
 		m.time = System.currentTimeMillis();
+		return m;
+	}
+
+	static void post(Store.Group g, String text, String photoName) {
+		if (g.over) return;
+		Store.Message m = written(text, photoName);
+		m.missing = new ArrayList<>(g.members.keySet());
+		Friends.deliver(g, m, null);
+		Store.addMessage(g.messages, m);
+		sent();
+	}
+
+	static void post(UUID to, String text, String photoName) {
+		Store.Contact c = Store.contact(to);
+		if (c == null) return;
+		Store.Message m = written(text, photoName);
 		Friends.deliver(to, m);
-		Store.addMessage(c, m);
+		Store.addMessage(c.messages, m);
+		sent();
+	}
+
+	private static void sent() {
 		CallClient.play(SoundEvents.SCULK_CLICKING, 1.8F);
 		scroll = 0;
 		dirty();
@@ -287,7 +373,7 @@ public final class PhoneUi {
 	}
 
 	static boolean typing() {
-		return app == App.CHAT || app == App.IPOST || app == App.ICOMMENTS || app == App.DIAL;
+		return app == App.CHAT || app == App.IPOST || app == App.ICOMMENTS || app == App.DIAL || app == App.GATHER && !gatherMore;
 	}
 
 	static void type(String s) {
@@ -295,18 +381,25 @@ public final class PhoneUi {
 			for (String c : s.split("")) if (List.of(KEYS).contains(c)) press(c);
 			return;
 		}
-		int max = app == App.CHAT ? Friends.MAX_TEXT : app == App.IPOST ? Insta.MAX_CAPTION : Insta.MAX_COMMENT;
-		StringBuilder text = new StringBuilder(app == App.CHAT ? input.toString() : InstaUi.draft);
+		int max = app == App.GATHER ? 25 : app == App.CHAT ? Friends.MAX_TEXT : app == App.IPOST ? Insta.MAX_CAPTION : Insta.MAX_COMMENT;
+		StringBuilder text = new StringBuilder(typed());
 		for (int cp : s.codePoints().toArray()) {
 			if (cp >= 32 && cp != 127 && text.length() < max - 1) text.appendCodePoint(cp);
 		}
 		written(text.toString());
 	}
 
+	/** What is in the text field of this screen. */
+	private static String typed() {
+		return app == App.CHAT ? input.toString() : app == App.GATHER ? groupName : InstaUi.draft;
+	}
+
 	private static void written(String s) {
 		if (app == App.CHAT) {
 			input.setLength(0);
 			input.append(s);
+		} else if (app == App.GATHER) {
+			groupName = s;
 		} else {
 			InstaUi.draft = s;
 		}
@@ -319,7 +412,7 @@ public final class PhoneUi {
 			dirty();
 			return;
 		}
-		String s = app == App.CHAT ? input.toString() : InstaUi.draft;
+		String s = typed();
 		if (!s.isEmpty()) written(s.substring(0, s.offsetByCodePoints(s.length(), -1)));
 	}
 
@@ -328,6 +421,7 @@ public final class PhoneUi {
 		else if (app == App.DIAL) callNumber();
 		else if (app == App.IPOST) InstaUi.publish(photo);
 		else if (app == App.ICOMMENTS) InstaUi.sendComment();
+		else if (app == App.GATHER) gathered();
 		else if (app == App.CAMERA) shutter();
 		else if (app == App.LOCK) go(App.HOME);
 	}
@@ -340,6 +434,9 @@ public final class PhoneUi {
 			}
 			case CHAT -> go(App.MESSAGES);
 			case PHOTO -> go(photoBack);
+			case FILM -> go(App.ALBUM);
+			case GROUP -> go(App.CHAT);
+			case GATHER -> go(gatherMore ? App.GROUP : App.MESSAGES);
 			case SEND -> go(App.PHOTO);
 			case ADD -> go(App.CONTACTS);
 			case SHADE -> go(under);
@@ -360,15 +457,16 @@ public final class PhoneUi {
 	/** Sets the camera for the current app and redraws the screen when something changed. */
 	static void frame() {
 		boolean seen = PhoneView.visible();
-		boolean cameraApp = app == App.CAMERA && PhoneView.open();
+		boolean cameraApp = app == App.CAMERA && (PhoneView.open() || PhoneView.held);
 		Lens.wanted = seen && (cameraApp || CallClient.active() && CallClient.camera && CallClient.state != CallClient.State.INCOMING);
 		if (cameraApp) {
-			Lens.front = mode == 1;
+			int size = mode == VIDEO ? new int[] {90, 120, 180}[Math.clamp(Store.settings.quality, 0, 2)] : 120;
+			Lens.front = front();
 			Lens.portrait = mode == 2;
 			Lens.zoom = zoom;
-			Lens.width = 480;
-			Lens.height = 640;
-			Lens.fps = 30;
+			Lens.width = size * 4;
+			Lens.height = size * 16 / 3;
+			Lens.fps = PhoneView.open() || Video.on() ? 30 : 15;
 		} else {
 			Lens.portrait = Lens.night = false;
 			Lens.filter = 0;
@@ -382,7 +480,7 @@ public final class PhoneUi {
 		long now = System.nanoTime();
 		long sinceDraw = now - lastDraw;
 		boolean moving = System.currentTimeMillis() < Math.max(toastUntil + 100, Math.max(flashUntil + 100, Math.max(appSince + 200, banner == null ? 0 : bannerUntil + 100)))
-				|| shotAt > 0 || app == App.CLOCK && watchRuns || app == App.ADD && !Link.reachable() || GamesUi.animated() || Fx.running() || CallClient.state == CallClient.State.RINGING || CallClient.state == CallClient.State.INCOMING;
+				|| shotAt > 0 || app == App.CLOCK && watchRuns || app == App.ADD && !Bridge.ready() || app == App.FILM && Film.playing || GamesUi.animated() || Fx.running() || CallClient.state == CallClient.State.RINGING || CallClient.state == CallClient.State.INCOMING;
 		// snow falls slowly: a few pictures a second are enough
 		if ((app == App.LOCK || app == App.HOME) && (Fx.winter() || app == App.LOCK) && sinceDraw > (Fx.winter() ? 70_000_000L : 200_000_000L)) dirty = true;
 		boolean need = ui.click || ui.release || dirty && sinceDraw > 25_000_000L || hoverDirty && sinceDraw > 65_000_000L || moving && sinceDraw > (GamesUi.fast() ? 24_000_000L : 50_000_000L) || sinceDraw > 1_000_000_000L;
@@ -428,6 +526,9 @@ public final class PhoneUi {
 			case DUELS -> GamesUi.duels();
 			case BOARD -> GamesUi.board();
 			case RANK -> GamesUi.rank();
+			case FILM -> film();
+			case GROUP -> groupScreen();
+			case GATHER -> gather();
 		}
 		ui.unclip();
 		Fx.draw(ui);
@@ -539,7 +640,7 @@ public final class PhoneUi {
 			ui.text(LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm")), 12, 6.3, 2.2, ink);
 		}
 		// signal: full with a friend connected, low while a call loses pictures
-		int bars = CallClient.active() ? 4 - Link.pressure(CallClient.peer) : people().stream().anyMatch(Person::online) ? 4 : 1;
+		int bars = CallClient.active() ? 4 - CallClient.pressure() : people().stream().anyMatch(Person::online) ? 4 : 1;
 		for (int i = 0; i < 4; i++) ui.round(118 + i * 3, 9.6 - i * 1.4, 2, 1.8 + i * 1.4, 0.7, i < bars ? ink : ink & 0x50FFFFFF);
 		ui.round(133.5, 5.6, 12, 6, 2, ink & 0x60FFFFFF);
 		ui.round(134.2, 6.3, 9, 4.6, 1.4, ink);
@@ -656,8 +757,12 @@ public final class PhoneUi {
 
 	/** The face of a contact. */
 	static void friendFace(UUID id, double x, double y, double size) {
-		Store.Contact c = Store.contact(id);
-		face(c == null ? null : c.game, x, y, size);
+		face(Store.gameOf(id), x, y, size);
+	}
+
+	private static void groupFace(double x, double y, double size) {
+		ui.disc(x + size / 2, y + size / 2, size / 2, 0xFF8E6BE8);
+		ui.icon("people", x + size / 2, y + size / 2, size * 0.2, WHITE);
 	}
 
 	static List<Person> people() {
@@ -715,7 +820,7 @@ public final class PhoneUi {
 		else if (tile("album", "album", x[1], y[0], 0xFFF08A24, 0)) go(App.ALBUM);
 		else if (tile("clock", "clock", x[2], y[0], 0xFF3A3C44, 0)) go(App.CLOCK);
 		else if (tile("gear", "settings", x[3], y[0], 0xFF7A7D87, 0)) go(App.SETTINGS);
-		else if (tile("plus", "add", x[0], y[1], 0xFF2BA7A0, 0)) go(App.ADD);
+		else if (tile("plus", "add", x[0], y[1], 0xFF2BA7A0, Store.book.asking.size())) go(App.ADD);
 		else if (tile("games", "games", x[1], y[1], 0xFF5557E0, Games.waiting())) go(App.GAMES);
 		else if (tile("batixven", "batixven", x[2], y[1], WHITE, 0)) net.minecraft.util.Util.getPlatform().openUri(CHANNEL);
 	}
@@ -742,7 +847,7 @@ public final class PhoneUi {
 			ui.right(String.format("%02d:%02d", hour, t % 1000 * 60 / 1000), 126, 31.6, 2.6, WHITE);
 			ui.right(tr("day", t / 24000 + 1), 144, 51, 2, SOFT);
 		}
-		int unread = Store.book.contacts.values().stream().mapToInt(c -> c.unread).sum();
+		int unread = Store.book.contacts.values().stream().mapToInt(c -> c.unread).sum() + Store.book.groups.values().stream().mapToInt(g -> g.unread).sum();
 		double[] x = {25, 61.7, 98.3, 135}, y = {83, 124, 165, 206};
 		int pages = (Games.ALL.length + APPS + 15) / 16;
 		page = Math.clamp(page - (int) Math.signum(ui.wheel), 0, pages - 1);
@@ -809,14 +914,26 @@ public final class PhoneUi {
 		double y = list(43, 298, all.size() * 30);
 		for (Store.CallEntry e : all) {
 			if (y > 13 && y < 298) {
-				UUID id = UUID.fromString(e.id);
-				friendFace(id, 8, y + 6, 18);
+				Store.Group g = e.group == null ? null : Store.book.groups.get(e.group);
+				UUID id = e.group == null ? UUID.fromString(e.id) : null;
+				if (id != null) friendFace(id, 8, y + 6, 18);
+				else groupFace(8, y + 6, 18);
 				ui.text(ui.trim(e.name, 70, 3), 32, y + 6, 3, e.missed ? RED : INK);
 				ui.icon(e.outgoing ? "out" : "in", 35, y + 21, 1, e.missed ? RED : DIM);
 				String info = e.missed ? tr("missed") : e.seconds == 0 ? tr(e.outgoing ? "unanswered" : "refused") : e.seconds < 60 ? e.seconds + " s" : e.seconds / 60 + " min";
 				ui.text(ui.trim(when(e.time) + " " + info, 65, 2), 40, y + 18, 2, DIM);
-				if (ui.roundButton("message", 116, y + 15, 9, PANEL, accent())) chat(id);
-				if (ui.roundButton(e.video ? "video" : "call", 142, y + 15, 10, GREEN, WHITE)) CallClient.dial(id, e.video);
+				if (id != null || g != null) {
+					if (ui.roundButton("message", 116, y + 15, 9, PANEL, accent())) {
+						ui.unclip();
+						if (g != null) chat(g);
+						else chat(id);
+						return;
+					}
+					if (ui.roundButton(e.video ? "video" : "call", 142, y + 15, 10, GREEN, WHITE)) {
+						if (g != null) CallClient.dial(g, e.video);
+						else CallClient.dial(id, e.video);
+					}
+				}
 				ui.rect(32, y + 29.5, 120, 0.4, LINE);
 			}
 			y += 30;
@@ -921,63 +1038,139 @@ public final class PhoneUi {
 		}
 	}
 
+	private static double paragraph(String key, double y, int color) {
+		for (String s : ui.wrap(tr(key), 132, 2)) {
+			ui.text(s, 14, y, 2, color);
+			y += 9;
+		}
+		return y;
+	}
+
 	private static void addFriend() {
 		title(tr("app.add"), true);
 		Friends.open();
-		Link.prepareCode();
-		double y = 50;
-		ui.round(8, y, 144, 88, 6, PANEL);
-		y += 7;
-		for (String s : ui.wrap(tr("add.step1"), 130, 2)) {
-			ui.text(s, 15, y, 2, INK);
-			y += 9;
-		}
-		boolean ready = Link.reachable(), late = Link.started() && System.currentTimeMillis() - appSince > 6000;
-		if (button(tr("add.copy"), 80, 106, 100, ready || late ? GREEN : FIELD) && (ready || late)) {
+		boolean on = Bridge.ready(), late = !on && System.currentTimeMillis() - appSince > 7000;
+		if (late) Link.prepareCode();
+		ui.round(8, 46, 144, 92, 10, PANEL);
+		paragraph("add.how", 53, INK);
+		if (button(tr("add.copy"), 80, 97, 116, GREEN)) {
+			Store.settings.codeGiven = true;
+			Store.saveSettings();
 			Minecraft.getInstance().keyboardHandler.setClipboard(Link.code(Minecraft.getInstance().getUser().getName()));
 			toast(tr("add.copied"));
 		}
-		ui.center(tr(ready ? "add.ready" : late ? "add.local" : "add.looking"), 80, 123, 2, ready ? GREEN : DIM);
-		ui.round(8, 144, 144, 64, 6, PANEL);
-		y = 151;
-		for (String s : ui.wrap(tr("add.step2"), 130, 2)) {
-			ui.text(s, 15, y, 2, INK);
-			y += 9;
+		if (button(tr("add.paste"), 80, 120, 116, accent())) Friends.paste(Minecraft.getInstance().keyboardHandler.getClipboard());
+		ui.disc(14, 146.4, 2, on ? GREEN : late ? RED : DIM);
+		ui.text(tr(on ? "bridge.on" : late ? "bridge.off" : "bridge.wait"), 19, 144, 2, DIM);
+
+		int rows = Store.book.asking.size() + Store.book.asked.size();
+		double bottom = late ? 262 : 298;
+		if (rows == 0) {
+			double y = 160;
+			for (String s : ui.wrap(tr("add.note"), 138, 2)) {
+				ui.center(s, 80, y, 2, DIM);
+				y += 9;
+			}
+		} else {
+			double y = list(154, bottom, rows * 28);
+			for (java.util.Map.Entry<String, Store.Member> e : List.copyOf(Store.book.asking.entrySet())) {
+				Store.Member m = e.getValue();
+				face(m.game, 8, y + 5, 18);
+				ui.text(ui.trim(m.name, 70, 2.6), 31, y + 6, 2.6, INK);
+				ui.text(tr("ask.wants"), 31, y + 16.5, 2, DIM);
+				if (ui.roundButton("cross", 119, y + 14, 9, PANEL, RED)) Friends.refuse(e.getKey());
+				if (ui.roundButton("check", 143, y + 14, 9, GREEN, WHITE)) Friends.accept(e.getKey());
+				ui.rect(31, y + 27.5, 121, 0.4, LINE);
+				y += 28;
+			}
+			for (java.util.Map.Entry<String, Store.Member> e : List.copyOf(Store.book.asked.entrySet())) {
+				Store.Member m = e.getValue();
+				face(m.game, 8, y + 5, 18);
+				ui.text(ui.trim(m.name, 90, 2.6), 31, y + 6, 2.6, INK);
+				ui.text(tr("ask.waiting"), 31, y + 16.5, 2, DIM);
+				if (ui.roundButton("cross", 143, y + 14, 8, PANEL, DIM)) Friends.refuse(e.getKey());
+				ui.rect(31, y + 27.5, 121, 0.4, LINE);
+				y += 28;
+			}
+			ui.unclip();
 		}
-		if (button(tr("add.paste"), 80, 193, 100, accent())) Friends.paste(Minecraft.getInstance().keyboardHandler.getClipboard());
-		y = 218;
-		for (String s : ui.wrap(tr("add.warning"), 140, 2)) {
-			ui.center(s, 80, y, 2, Store.settings.light ? 0xFFB05A00 : 0xFFF0B060);
-			y += 9;
+		if (late) { // without the bridge only the code with the address inside can work
+			ui.center(tr("add.old"), 80, 268, 2, Store.settings.light ? 0xFFB05A00 : 0xFFF0B060);
+			if (button(tr("add.old.copy"), 80, 288, 130, FIELD)) {
+				Minecraft.getInstance().keyboardHandler.setClipboard(Link.openCode(Minecraft.getInstance().getUser().getName()));
+				toast(tr("add.old.copied"));
+			}
 		}
+	}
+
+	/** A line in the messages: a friend or a group. */
+	private record Talk(Person person, Store.Group group) {
+		List<Store.Message> messages() {
+			Store.Contact c = person == null ? null : Store.contact(person.id);
+			return group != null ? group.messages : c == null ? List.of() : c.messages;
+		}
+
+		int unread() {
+			Store.Contact c = person == null ? null : Store.contact(person.id);
+			return group != null ? group.unread : c == null ? 0 : c.unread;
+		}
+
+		long time() {
+			return messages().isEmpty() ? group == null ? 0 : group.version : messages().getLast().time;
+		}
+
+		String name() {
+			return group != null ? group.name : person.name;
+		}
+
+		void face(double x, double y, double size) {
+			if (group != null) groupFace(x, y, size);
+			else friendFace(person.id, x, y, size);
+		}
+	}
+
+	private static List<Talk> talks() {
+		List<Talk> all = new ArrayList<>();
+		people().forEach(p -> all.add(new Talk(p, null)));
+		Store.book.groups.values().forEach(g -> all.add(new Talk(null, g)));
+		all.sort((a, b) -> Long.compare(b.time(), a.time()));
+		return all;
 	}
 
 	static void messages() {
 		title(tr("app.messages"), true);
-		List<Person> all = people();
-		all.sort((a, b) -> Long.compare(lastTime(b.id), lastTime(a.id)));
+		if (!Store.book.contacts.isEmpty() && ui.roundButton("people", 145, 30, 9, GREEN, WHITE)) {
+			picked.clear();
+			groupName = "";
+			gatherMore = false;
+			go(App.GATHER);
+			return;
+		}
+		List<Talk> all = talks();
 		if (all.isEmpty()) empty("nobody");
 		double y = list(43, 298, all.size() * 34);
-		for (Person p : all) {
+		for (Talk t : all) {
 			if (y > 9 && y < 298) {
-				Store.Contact c = Store.contact(p.id);
 				if (ui.hover(0, y, 160, 34)) ui.rect(0, y, 160, 34, HOVER);
-				friendFace(p.id, 8, y + 7, 20);
-				ui.text(ui.trim(p.name, 84, 3), 34, y + 8, 3, INK);
+				t.face(8, y + 7, 20);
+				ui.text(ui.trim(t.name(), 84, 3), 34, y + 8, 3, INK);
 				String last = tr("write_first");
-				if (c != null && !c.messages.isEmpty()) {
-					Store.Message m = c.messages.getLast();
+				if (!t.messages().isEmpty()) {
+					Store.Message m = t.messages().getLast();
 					last = m.photo.isEmpty() ? m.text : tr("a_photo");
+					if (m.from != null) last = Store.nameOf(UUID.fromString(m.from)) + ": " + last;
 					ui.right(when(m.time), 153, y + 9, 2, DIM);
 				}
-				ui.text(ui.trim(last, 104, 2), 34, y + 21, 2, DIM);
-				if (c != null && c.unread > 0) {
+				boolean calling = t.group != null && !CallClient.ongoing(t.group.id).isEmpty();
+				ui.text(ui.trim(calling ? tr("group.calling") : last, 104, 2), 34, y + 21, 2, calling ? GREEN : DIM);
+				if (t.unread() > 0) {
 					ui.disc(147, y + 23, 5.5, accent());
-					ui.center("" + Math.min(c.unread, 9), 147, y + 20.7, 2, WHITE);
+					ui.center("" + Math.min(t.unread(), 9), 147, y + 20.7, 2, WHITE);
 				}
 				if (ui.clicked(0, y, 160, 34)) {
 					ui.unclip();
-					chat(p.id);
+					if (t.group != null) chat(t.group);
+					else chat(t.person.id);
 					return;
 				}
 				ui.rect(34, y + 33.5, 120, 0.4, LINE);
@@ -986,35 +1179,165 @@ public final class PhoneUi {
 		}
 	}
 
+	/** Friends to put in a group: a new one with its name, or the open one. */
+	private static void gather() {
+		Store.Group g = gatherMore ? group() : null;
+		if (gatherMore && (g == null || !Friends.owns(g))) {
+			go(App.MESSAGES);
+			return;
+		}
+		title(tr(gatherMore ? "group.more" : "group.new"), true);
+		double top = 46;
+		if (!gatherMore) {
+			ui.round(8, 45, 144, 18, 9, FIELD);
+			ui.text(groupName.isEmpty() ? tr("group.name") : ui.trim(groupName, 124, 2.4), 16, 50.6, 2.4, groupName.isEmpty() ? DIM : INK);
+			if (System.currentTimeMillis() / 500 % 2 == 0) ui.rect(16 + (groupName.isEmpty() ? 0 : ui.width(groupName, 2.4)), 49.5, 0.7, 9, accent());
+			top = 68;
+		}
+		List<Person> all = people();
+		all.removeIf(p -> g != null && g.members.containsKey(p.id.toString()));
+		if (all.isEmpty()) empty("group.all_in");
+		double y = list(top, 268, all.size() * 26);
+		int room = Friends.MAX_MEMBERS - (g == null ? 0 : g.members.size());
+		for (Person p : all) {
+			if (y > top - 26 && y < 268) {
+				if (ui.hover(0, y, 160, 26)) ui.rect(0, y, 160, 26, HOVER);
+				friendFace(p.id, 10, y + 5, 16);
+				ui.text(ui.trim(p.name, 90, 2.6), 33, y + 5.5, 2.6, INK);
+				Store.Contact c = Store.contact(p.id);
+				boolean old = p.online && c != null && c.phone == 0;
+				ui.text(tr(old ? "group.old" : p.online ? "online" : "offline"), 33, y + 15.5, 2, DIM);
+				boolean in = picked.contains(p.id);
+				ui.disc(143, y + 13, 6, in ? GREEN : FIELD);
+				if (in) ui.icon("check", 143, y + 13, 2.4, WHITE);
+				if (ui.clicked(0, y, 160, 26) && !old && !picked.remove(p.id)) {
+					if (picked.size() < room) picked.add(p.id);
+					else toast(tr("group.full", Friends.MAX_MEMBERS + 1));
+				}
+			}
+			y += 26;
+		}
+		ui.unclip();
+		if (button(tr(gatherMore ? "group.add" : "group.create"), 80, 286, 110, picked.isEmpty() ? FIELD : GREEN)) gathered();
+	}
+
+	private static void gathered() {
+		if (picked.isEmpty()) {
+			toast(tr("group.pick"));
+			return;
+		}
+		String name = groupName.strip();
+		if (name.isEmpty()) name = tr("group.unnamed");
+		Store.Group g = Friends.gather(gatherMore ? group() : null, name, List.copyOf(picked));
+		picked.clear();
+		if (gatherMore) go(App.GROUP);
+		else chat(g);
+	}
+
+	/** Who is in the open group. */
+	private static void groupScreen() {
+		Store.Group g = group();
+		if (g == null) {
+			go(App.MESSAGES);
+			return;
+		}
+		boolean mine = Friends.owns(g);
+		title(g.name, true);
+		if (mine && !g.over && g.members.size() < Friends.MAX_MEMBERS && ui.roundButton("plus", 145, 30, 9, GREEN, WHITE)) {
+			picked.clear();
+			gatherMore = true;
+			go(App.GATHER);
+			return;
+		}
+		double y = list(43, 268, (g.members.size() + 1) * 28);
+		member(Minecraft.getInstance().getUser().getProfileId(), tr("group.you"), mine ? tr("group.owner") : "", y);
+		y += 28;
+		for (java.util.Map.Entry<String, Store.Member> e : List.copyOf(g.members.entrySet())) {
+			UUID id = UUID.fromString(e.getKey());
+			boolean online = Link.online(id);
+			String state = tr(online ? "online" : "offline") + (e.getKey().equals(g.owner) ? " · " + tr("group.owner") : "");
+			if (y > 15 && y < 268) {
+				member(Store.gameOf(id), Store.nameOf(id), state, y);
+				if (mine) {
+					if (ui.roundButton("trash", 142, y + 14, 8, id.equals(removing) ? RED : PANEL, INK)) {
+						if (id.equals(removing)) Friends.takeOut(g, e.getKey());
+						else toast(tr("group.press_out"));
+						removing = id;
+					}
+				} else if (Store.contact(id) == null && !Store.book.asked.containsKey(e.getKey())) {
+					if (ui.roundButton("plus", 142, y + 14, 8, PANEL, accent())) Friends.ask(e.getKey(), e.getValue());
+				}
+			}
+			y += 28;
+		}
+		ui.unclip();
+		if (button(tr(deleteAsked ? "insta.sure" : g.over ? "group.delete" : mine ? "group.close" : "group.leave"), 80, 286, 110, RED)) {
+			if (!deleteAsked) {
+				deleteAsked = true;
+				return;
+			}
+			Friends.leave(g);
+			chatGroup = null;
+			go(App.MESSAGES);
+		}
+	}
+
+	private static void member(UUID game, String name, String state, double y) {
+		face(game, 8, y + 5, 18);
+		ui.text(ui.trim(name, 94, 2.6), 32, y + 6, 2.6, INK);
+		ui.text(ui.trim(state, 96, 2), 32, y + 16.5, 2, DIM);
+		ui.rect(32, y + 27.5, 120, 0.4, LINE);
+	}
+
 	static long lastTime(UUID id) {
 		Store.Contact c = Store.contact(id);
 		return c == null || c.messages.isEmpty() ? 0 : c.messages.getLast().time;
 	}
 
 	static void chatScreen() {
-		Store.Contact c = chatWith == null ? null : Store.contact(chatWith);
-		if (c == null) {
+		Store.Group g = group();
+		Store.Contact c = g != null || chatWith == null ? null : Store.contact(chatWith);
+		if (c == null && g == null) {
 			go(App.MESSAGES);
 			return;
 		}
-		UUID with = chatWith;
-		String who = c.name;
-		boolean online = Link.online(with);
 		title("", true);
-		friendFace(with, 24, 23, 15);
-		ui.text(ui.trim(who, 62, 3), 43, 27, 3, INK);
-		if (online) {
-			if (ui.roundButton("call", 122, 30, 8, GREEN, WHITE)) CallClient.dial(with, false);
-			if (ui.roundButton("video", 143, 30, 8, GREEN, WHITE)) CallClient.dial(with, true);
+		if (g != null) {
+			groupFace(24, 23, 15);
+			java.util.Set<UUID> in = CallClient.ongoing(g.id);
+			boolean calling = !in.isEmpty() && !g.id.equals(CallClient.group) && !g.over;
+			ui.text(ui.trim(g.name, calling ? 50 : 62, 3), 43, 23, 3, INK);
+			long here = g.members.keySet().stream().filter(id -> Link.online(UUID.fromString(id))).count();
+			ui.text(ui.trim(g.over ? tr("group.over") : tr("group.here", here + 1, g.members.size() + 1), 66, 2), 43, 33.5, 2, DIM);
+			if (calling) {
+				if (button(tr("group.join", in.size()), 128, 30, 52, GREEN)) CallClient.dial(g, false);
+			} else if (!g.over) {
+				if (ui.roundButton("call", 122, 30, 8, GREEN, WHITE)) CallClient.dial(g, false);
+				if (ui.roundButton("video", 143, 30, 8, GREEN, WHITE)) CallClient.dial(g, true);
+			}
+			if (app == App.CHAT && ui.clicked(24, 18, 78, 24)) {
+				go(App.GROUP);
+				return;
+			}
+		} else {
+			UUID with = chatWith;
+			friendFace(with, 24, 23, 15);
+			ui.text(ui.trim(c.name, 62, 3), 43, 27, 3, INK);
+			if (Link.online(with)) {
+				if (ui.roundButton("call", 122, 30, 8, GREEN, WHITE)) CallClient.dial(with, false);
+				if (ui.roundButton("video", 143, 30, 8, GREEN, WHITE)) CallClient.dial(with, true);
+			}
 		}
+		if (app != App.CHAT) return; // a call has opened
+		List<Store.Message> messages = g != null ? g.messages : c.messages;
 
 		// newest at the bottom; scrolling goes back in time
 		double total = 6;
-		for (Store.Message m : c.messages) total += height(m);
+		for (Store.Message m : messages) total += height(m);
 		scroll = Math.clamp(scroll + ui.wheel * 16, 0, Math.max(0, total - 230));
 		ui.clip(0, 43, 160, 230);
 		double y = total < 230 ? 47 : 273 - total + scroll + 4;
-		for (Store.Message m : List.copyOf(c.messages)) {
+		for (Store.Message m : List.copyOf(messages)) {
 			double h = height(m);
 			if (y + h > 43 && y < 273) bubble(m, y, h);
 			y += h;
@@ -1036,13 +1359,17 @@ public final class PhoneUi {
 	}
 
 	static double height(Store.Message m) {
-		return (m.photo.isEmpty() ? 0 : 82) + (m.text.isEmpty() ? 0 : ui.wrap(m.text, 104, 2).size() * 8 + 8) + 11;
+		return (m.photo.isEmpty() ? 0 : 82) + (m.text.isEmpty() ? 0 : ui.wrap(m.text, 104, 2).size() * 8 + 8) + (m.from == null ? 11 : 20);
 	}
 
 	static void bubble(Store.Message m, double y, double h) {
 		List<String> lines = m.text.isEmpty() ? List.of() : ui.wrap(m.text, 104, 2);
 		double w = lines.stream().mapToDouble(s -> ui.width(s, 2)).max().orElse(0) + 14;
 		double top = y;
+		if (m.from != null) {
+			ui.text(ui.trim(Store.nameOf(UUID.fromString(m.from)), 120, 2), 9, y, 2, accent());
+			y += 9;
+		}
 		if (!m.photo.isEmpty()) {
 			double x = m.mine ? 92 : 8;
 			BufferedImage img = Store.photo(m.photo);
@@ -1062,7 +1389,8 @@ public final class PhoneUi {
 			ui.round(x, y, w, lines.size() * 8 + 6, 5, m.mine ? accent() : FIELD);
 			for (int i = 0; i < lines.size(); i++) ui.text(lines.get(i), x + 7, y + 4.5 + i * 8, 2, m.mine ? WHITE : INK);
 		}
-		String foot = when(m.time) + (m.mine ? " " + tr("sent." + m.status) : "");
+		String foot = when(m.time) + (!m.mine ? "" : " " + (m.missing != null && !m.missing.isEmpty() && group() != null && m.status != 2
+				? tr("group.got", Math.max(0, group().members.size() - m.missing.size()), group().members.size()) : tr("sent." + m.status)));
 		if (m.mine) ui.right(foot, 152, top + h - 9, 2, m.status == 2 ? RED : DIM);
 		else ui.text(foot, 9, top + h - 9, 2, DIM);
 	}
@@ -1073,20 +1401,31 @@ public final class PhoneUi {
 	}
 
 	static void shutter() {
+		if (Video.on()) {
+			Video.stop();
+			return;
+		}
 		if (shotAt == 0) shotAt = System.currentTimeMillis() + timer * 1000L;
 		dirty();
 	}
 
 	static void camera() {
 		ui.rect(0, 0, 160, 320, 0xFF000000);
-		if (Lens.readyW > 0) ui.live(Lens.TEXTURE, Lens.readyW, Lens.readyH, true, mode == 1, 0, 26, 160, 213);
+		if (Lens.readyW > 0) ui.live(Lens.TEXTURE, Lens.readyW, Lens.readyH, true, front(), 0, 26, 160, 213);
 		if (Store.settings.grid) {
 			for (int i = 1; i < 3; i++) {
 				ui.rect(160 * i / 3.0, 26, 0.4, 213, 0x60FFFFFF);
 				ui.rect(0, 26 + 71 * i, 160, 0.4, 0x60FFFFFF);
 			}
 		}
-		if (option("bolt", 16, flash)) flash = !flash;
+		boolean film = mode == VIDEO, recording = Video.on();
+		if (!film) {
+			if (option("bolt", 16, flash)) flash = !flash;
+		} else if (option(Store.settings.videoSound ? "mic" : "micoff", 16, false) && !recording) {
+			Store.settings.videoSound = !Store.settings.videoSound;
+			Store.saveSettings();
+			toast(tr(Store.settings.videoSound ? "video.mic.on" : "video.mic.off"));
+		}
 		if (option("moon", 48, Lens.night)) Lens.night = !Lens.night;
 		if (option("timer", 80, timer > 0)) timer = timer == 0 ? 3 : timer == 3 ? 10 : 0;
 		if (timer > 0) ui.text("" + timer, 89, 11, 2, accent());
@@ -1113,11 +1452,16 @@ public final class PhoneUi {
 			ui.center(String.format(java.util.Locale.ROOT, "%.1fx", zoom), 80, 225.5, 2, accent());
 		}
 
-		for (int i = 0; i < MODES.length; i++) {
-			double cx = 30 + i * 50;
+		if (recording) {
+			ui.round(57, 31, 46, 13, 6.5, RED);
+			ui.disc(64, 37.5, 2.2, System.currentTimeMillis() / 500 % 2 == 0 ? WHITE : 0x80FFFFFF);
+			ui.text(Video.clock(Video.seconds()), 70, 34.6, 2.4, WHITE);
+			ui.center(tr("video.hand", PhoneClient.name(PhoneClient.OPEN)), 80, 247, 2, WHITE);
+		} else for (int i = 0; i < MODES.length; i++) {
+			double cx = 22 + i * 38.7;
 			ui.center(tr("mode." + MODES[i]), cx, 246, 2, i == mode ? accent() : WHITE);
 			if (i == mode) ui.disc(cx, 256, 1.4, accent());
-			if (ui.clicked(cx - 24, 241, 48, 16)) {
+			if (ui.clicked(cx - 19, 241, 38, 16)) {
 				mode = i;
 				zoom = 1;
 			}
@@ -1126,9 +1470,11 @@ public final class PhoneUi {
 		long left = shotAt - System.currentTimeMillis();
 		if (shotAt > 0 && left > 0) {
 			ui.center("" + (left / 1000 + 1), 80, 110, 18, 0xE0FFFFFF);
+		} else if (shotAt > 0 && film) {
+			shotAt = 0;
+			Video.start();
 		} else if (shotAt > 0) {
 			shotAt = 0;
-			boolean mirror = mode == 1;
 			if (flash) flashUntil = System.currentTimeMillis() + 120;
 			CallClient.play(SoundEvents.SPYGLASS_USE, 1.6F);
 			Lens.shoot(flash, img -> {
@@ -1139,7 +1485,8 @@ public final class PhoneUi {
 		}
 		boolean over = ui.hover(62, 262, 36, 36);
 		ui.ring(80, 280, 17, 1.6, WHITE);
-		ui.disc(80, 280, over ? 12.5 : 14, WHITE);
+		if (recording) ui.round(73, 273, 14, 14, 3, RED);
+		else ui.disc(80, 280, over ? 12.5 : 14, film ? RED : WHITE);
 		if (ui.clicked(62, 262, 36, 36)) shutter();
 		if (!Store.album().isEmpty()) {
 			BufferedImage last = Store.photo(Store.album().getFirst());
@@ -1151,7 +1498,41 @@ public final class PhoneUi {
 			go(App.ALBUM);
 			return;
 		}
-		if (ui.roundButton("flip", 132, 280, 12, 0xFF303238, WHITE)) mode = mode == 1 ? 0 : 1;
+		if (ui.roundButton("flip", 132, 280, 12, 0xFF303238, WHITE)) {
+			if (film) videoFront = !videoFront;
+			else mode = mode == 1 ? 0 : 1;
+		}
+	}
+
+	private static boolean front() {
+		return mode == VIDEO ? videoFront : mode == 1;
+	}
+
+	private static void film() {
+		title(tr("video"), true);
+		Moving m = Film.PICTURE;
+		ui.rect(2, 46, 156, 208, 0xFF000000);
+		if (m.w > 0) ui.live(m.id, m.w, m.h, false, false, 2, 46, 156, 208);
+		else ui.center(tr(Film.broken ? "video.broken" : "photo_loading"), 80, 148, 2, WHITE);
+		double part = Film.total == 0 ? 0 : (Film.at + 1.0) / Film.total;
+		ui.round(34, 262, 92, 2.4, 1.2, FIELD);
+		ui.round(34, 262, 92 * part, 2.4, 1.2, accent());
+		ui.disc(34 + 92 * part, 263.2, 3, accent());
+		ui.text(Video.clock(Film.at / Video.FPS), 6, 260.8, 2, DIM);
+		ui.right(Video.clock(Film.total / Video.FPS), 154, 260.8, 2, DIM);
+		if (ui.clicked(30, 256, 100, 14)) Film.seek((ui.mouseX - 34) / 92);
+		if (ui.clicked(2, 46, 156, 208) || ui.roundButton(Film.playing ? "pause" : "play", 80, 285, 12, accent(), WHITE)) Film.toggle();
+		if (ui.roundButton("folder", 30, 285, 11, PANEL, INK)) net.minecraft.util.Util.getPlatform().openPath(Store.videoDir());
+		if (ui.roundButton("trash", 130, 285, 11, deleteAsked ? RED : PANEL, INK)) {
+			if (deleteAsked) {
+				Film.close();
+				Store.deletePhoto(photo);
+				go(App.ALBUM);
+			} else {
+				deleteAsked = true;
+				toast(tr("press_again"));
+			}
+		}
 	}
 
 	static boolean option(String icon, double cx, boolean on) {
@@ -1161,7 +1542,7 @@ public final class PhoneUi {
 
 	static void album() {
 		title(tr(pickForChat || pickForInsta ? "choose_photo" : "app.album"), true);
-		List<String> all = List.copyOf(Store.album());
+		List<String> all = Store.album().stream().filter(n -> !Store.isVideo(n) || !pickForChat && !pickForInsta).toList();
 		if (all.isEmpty()) empty("no_photos");
 		int rows = (all.size() + 2) / 3;
 		double y0 = list(43, 298, rows * 53 + 4);
@@ -1171,17 +1552,25 @@ public final class PhoneUi {
 			BufferedImage img = Store.photo(all.get(i));
 			ui.rect(x, y, 51, 51, FIELD);
 			if (img != null) ui.picture(img, x, y, 51, 51);
+			boolean film = Store.isVideo(all.get(i));
+			if (film) {
+				ui.disc(x + 25.5, y + 25.5, 9, 0x90000000);
+				ui.icon("play", x + 26.5, y + 25.5, 3, WHITE);
+			}
 			if (ui.hover(x, y, 51, 51)) ui.outline(x, y, 50.5, 50.5, 1, accent());
-			if (ui.clicked(x, y, 51, 51) && img != null) {
+			if (ui.clicked(x, y, 51, 51) && (img != null || film)) {
 				ui.unclip();
-				if (pickForInsta) {
+				if (film) {
+					photo = all.get(i);
+					go(App.FILM);
+				} else if (pickForInsta) {
 					pickForInsta = false;
 					photo = all.get(i);
 					go(App.IPOST);
-				} else if (pickForChat && chatWith != null) {
+				} else if (pickForChat) {
 					pickForChat = false;
 					go(App.CHAT);
-					post(chatWith, "", all.get(i));
+					say("", all.get(i));
 				} else {
 					photo = all.get(i);
 					photoBack = App.ALBUM;
@@ -1233,20 +1622,22 @@ public final class PhoneUi {
 
 	static void sendTo() {
 		title(tr("send_to"), true);
-		List<Person> all = people();
+		List<Talk> all = talks();
+		all.removeIf(t -> t.group != null && t.group.over);
 		if (all.isEmpty()) empty("nobody");
 		double y = list(43, 298, all.size() * 28);
-		for (Person p : all) {
+		for (Talk t : all) {
 			if (y > 15 && y < 298) {
 				if (ui.hover(0, y, 160, 28)) ui.rect(0, y, 160, 28, HOVER);
-				friendFace(p.id, 10, y + 6, 16);
-				ui.text(ui.trim(p.name, 90, 3), 34, y + 10, 3, INK);
+				t.face(10, y + 6, 16);
+				ui.text(ui.trim(t.name(), 90, 3), 34, y + 10, 3, INK);
 				ui.icon("send", 146, y + 14, 2, accent());
 				if (ui.clicked(0, y, 160, 28)) {
 					ui.unclip();
-					post(p.id, "", photo);
+					if (t.group != null) post(t.group, "", photo);
+					else post(t.person.id, "", photo);
 					go(App.PHOTO);
-					toast(tr("sent_to", p.name));
+					toast(tr("sent_to", t.name()));
 					return;
 				}
 			}
@@ -1365,9 +1756,11 @@ public final class PhoneUi {
 		}
 		boolean incoming = CallClient.state == CallClient.State.INCOMING, connected = CallClient.state == CallClient.State.CONNECTED;
 		boolean mine = CallClient.camera && Lens.readyW > 0 && Lens.wanted;
-		boolean theirs = connected && CallClient.peerCamera && CallClient.videoW > 0;
+		boolean many = CallClient.group != null;
+		CallClient.Party other = CallClient.other();
+		boolean theirs = connected && other != null && other.camera && other.film().w > 0;
 		if (theirs) {
-			ui.live(CallClient.VIDEO, CallClient.videoW, CallClient.videoH, false, false, 0, 0, 160, 320);
+			ui.live(other.film().id, other.film().w, other.film().h, false, false, 0, 0, 160, 320);
 		} else if (mine && !connected) {
 			ui.live(Lens.TEXTURE, Lens.readyW, Lens.readyH, true, Lens.front, 0, 0, 160, 320);
 		} else {
@@ -1377,16 +1770,18 @@ public final class PhoneUi {
 				double r = 30 + (phase + i) / 3 * 60;
 				ui.ring(80, 140, r, 1.5, (int) (0x90 * (1 - (r - 30) / 60)) << 24 | accent() & 0xFFFFFF);
 			}
-			friendFace(CallClient.peer, 56, 116, 48);
+			if (many && connected) tiles(mine);
+			else if (many) groupFace(56, 116, 48);
+			else friendFace(CallClient.peer, 56, 116, 48);
 		}
 		ui.gradient(0, 0, 160, 60, 0xB0000000, 0);
 		ui.gradient(0, 210, 160, 110, 0, 0xC0000000);
 		ui.text(ui.trim(CallClient.name, 92, 4), 10, 24, 4, WHITE);
-		String line = connected ? CallClient.clock() + (CallClient.peerMuted ? "  " + tr("peer_muted") : "") : tr(incoming ? "calling_you" : "ringing");
+		String line = connected ? CallClient.clock() + (other != null && other.muted ? "  " + tr("peer_muted") : many ? "  " + tr("group.count", CallClient.parties.size() + 1) : "") : tr(incoming ? many ? "group.calls_you" : "calling_you" : "ringing");
 		ui.disc(13, 41.4, 2, connected ? GREEN : accent());
 		ui.text(line, 18, 39, 2.2, WHITE);
 
-		if (connected && mine) {
+		if (connected && mine && !many) {
 			ui.rect(111, 21, 42, 74, accent());
 			ui.live(Lens.TEXTURE, Lens.readyW, Lens.readyH, true, Lens.front, 112, 22, 40, 72);
 		}
@@ -1405,7 +1800,38 @@ public final class PhoneUi {
 			CallClient.hangup();
 			return;
 		}
-		if (ui.roundButton("message", 80, 224, 10, GLASS, WHITE)) chat(CallClient.peer);
+		if (ui.roundButton("message", 80, 224, 10, GLASS, WHITE)) {
+			Store.Group g = Store.book.groups.get(CallClient.group);
+			if (g != null) chat(g);
+			else chat(CallClient.peer);
+		}
+	}
+
+	/** Everybody in the call of a group, this player last. */
+	private static void tiles(boolean mine) {
+		List<CallClient.Party> all = List.copyOf(CallClient.parties.values());
+		int n = all.size() + 1, cols = n > 2 ? 2 : 1, rows = (n + cols - 1) / cols;
+		double w = (152.0 - (cols - 1) * 3) / cols, h = (156.0 - (rows - 1) * 3) / rows;
+		for (int i = 0; i < n; i++) {
+			CallClient.Party p = i < n - 1 ? all.get(i) : null;
+			// an odd one takes the whole line
+			double tw = i == n - 1 && n % cols == 1 && cols > 1 ? 152 : w, x = 4 + i % cols * (w + 3), y = 54 + i / cols * (h + 3);
+			ui.rect(x, y, tw, h, 0xFF23262F);
+			if (p == null ? mine : p.camera && p.film().w > 0) {
+				if (p == null) ui.live(Lens.TEXTURE, Lens.readyW, Lens.readyH, true, Lens.front, x, y, tw, h);
+				else ui.live(p.film().id, p.film().w, p.film().h, false, false, x, y, tw, h);
+			} else {
+				double s = Math.min(30, h * 0.5);
+				UUID game = p == null ? Minecraft.getInstance().getUser().getProfileId() : Store.gameOf(p.id);
+				face(game, x + tw / 2 - s / 2, y + h / 2 - s / 2 - 3, s);
+			}
+			boolean quiet = p == null ? CallClient.muted : p.muted;
+			String name = ui.trim(p == null ? tr("group.you") : Store.nameOf(p.id), tw - 20, 2);
+			double nw = ui.width(name, 2) + (quiet ? 15 : 7);
+			ui.round(x + 2, y + h - 12, nw, 10, 5, 0xA0000000);
+			ui.text(name, x + 5.5, y + h - 9.4, 2, WHITE);
+			if (quiet) ui.icon("micoff", x + nw - 3.5, y + h - 7, 1.8, RED);
+		}
 	}
 
 	static boolean control(String icon, String key, double cx, double cy, boolean on) {

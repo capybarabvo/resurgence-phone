@@ -1,0 +1,20 @@
+name = "resurgence-phone"
+main = "build/index.js"
+compatibility_date = "2026-12-01"
+# binary messages arrive as an array, not as a Blob that has to be read again
+compatibility_flags = ["no_websocket_standard_binary_type"]
+workers_dev = true
+send_metrics = false
+
+[build]
+command = "worker-build --release"
+
+[durable_objects]
+bindings = [
+  { name = "HUB", class_name = "Hub" },
+  { name = "SPACE", class_name = "Space" },
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub", "Space"]

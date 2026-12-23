@@ -161,6 +161,29 @@ final class Pictures {
 		return out;
 	}
 
+	/** Pixels as the graphics card gives them: red first, the lowest row first. */
+	static BufferedImage fromCard(int[] from, int w, int h, int shrink) {
+		int tw = w / shrink, th = h / shrink, n = shrink * shrink;
+		BufferedImage out = new BufferedImage(tw, th, BufferedImage.TYPE_INT_RGB);
+		int[] px = ((DataBufferInt) out.getRaster().getDataBuffer()).getData();
+		for (int y = 0; y < th; y++) {
+			for (int x = 0; x < tw; x++) {
+				int r = 0, g = 0, b = 0;
+				for (int j = 0; j < shrink; j++) {
+					int at = (h - 1 - y * shrink - j) * w + x * shrink;
+					for (int i = 0; i < shrink; i++) {
+						int c = from[at + i];
+						r += c & 0xFF;
+						g += c >> 8 & 0xFF;
+						b += c >> 16 & 0xFF;
+					}
+				}
+				px[y * tw + x] = r / n << 16 | g / n << 8 | b / n;
+			}
+		}
+		return out;
+	}
+
 	/** Copies ARGB pixels into a game image of the same size. */
 	static void copy(BufferedImage from, NativeImage to, boolean opaque) {
 		int[] px = ((DataBufferInt) from.getRaster().getDataBuffer()).getData();

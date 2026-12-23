@@ -1,32 +1,47 @@
-# Resurgence Phone 3.2 · Minecraft 1.21.11 Fabric
+# Resurgence Phone 4.0 · Minecraft 1.21.11 Fabric
 
 ## Installare il telefono
 Metti in `mods`:
-- `resurgence-phone-3.2.0.jar`
+- `resurgence-phone-4.0.0.jar`
 - Fabric API per 1.21.11
 
 Se avevi **Echofono**, togli il suo jar: è la stessa mod con il nome nuovo. Identità, amici, messaggi e foto passano da soli nella cartella `resurgence-phone`; quella vecchia, `echofono`, resta com'era. I codici amico già scambiati restano validi.
 
 Serve solo a chi usa il telefono. Il server Minecraft non deve installare nulla e non riceve chiamate, messaggi, foto, voce o partite. Il telefono usa la lingua impostata nel gioco.
 
-- **K** apre il telefono, **J** lo mette via o lo mostra durante una chiamata.
+- **K** ti mette il telefono nella mano sinistra e continui a giocare. Premi **K** un'altra volta per aprirlo.
+- Dal telefono aperto **K** torna alla mano sinistra, **Esc** lo mette via. **J** lo mette via anche mentre giochi.
 - Le notifiche escono in alto nello schermo per 5 secondi. Con **K** apri direttamente quella che vedi.
 - Quando ti chiamano, **K** risponde e **J** rifiuta. Se è una videochiamata rispondi con la fotocamera accesa.
 - Per girarti col telefono aperto **tieni premuto il tasto destro** e muovi il mouse. Va bene anche il sinistro, sull'immagine della fotocamera o fuori dal telefono.
 - Un clic destro senza muovere il mouse torna indietro.
 
-## Aggiungere un amico (chiamate, video, voce, messaggi)
-1. Nel telefono apri **Aggiungi**, aspetta "Pronto" e premi **Copia il codice**.
-2. Mandalo in privato al tuo amico, per esempio su Discord. Lui fa lo stesso con te.
-3. Ognuno copia il codice dell'altro e preme **Incolla il codice**.
+## Aggiungere un amico
+1. Apri **Aggiungi** e premi **Copia il mio codice**.
+2. Mandalo al tuo amico. Lui apre **Aggiungi** e preme **Incolla un codice**.
+3. A te arriva la richiesta con il suo nome: premi la spunta verde per accettare.
 
-Dovete farlo **entrambi**, con il gioco aperto. Poi il telefono si ricollega da solo.
+Basta che **uno dei due** incolli il codice, e non serve essere collegati nello stesso momento.
 
-- Il codice contiene il tuo indirizzo IP: dallo solo a chi ti fidi.
-- Per scoprire quell'indirizzo il telefono interroga i server STUN pubblici di Cloudflare e Google.
-- Se un amico resta "non in linea" anche se gioca, l'IP di uno dei due è cambiato: scambiatevi di nuovo i codici.
-- Con alcuni router o reti (hotspot del telefono, scuole) il collegamento diretto può non riuscire.
+- **Il codice non contiene il tuo IP.** Chi lo ha può solo mandarti una richiesta.
+- Dopo che hai accettato, i due telefoni si collegano direttamente per avere meno ritardo: da quel momento quell'amico può risalire al tuo IP. Accetta solo chi conosci.
+- Se il collegamento diretto non riesce (hotspot, scuole, alcuni router) tutto passa dal ponte, sempre cifrato.
+- Gli amici che avevi già restano. I codici nuovi però funzionano solo tra telefoni con la 4.0: aggiornatevi tutti.
 - I messaggi scritti a un amico scollegato partono quando siete di nuovo collegati.
+
+## Gruppi
+- In **Messaggi** premi il pulsante con le due persone, scrivi un nome e scegli gli amici: fino a 9 persone in tutto.
+- Nella chat del gruppo mandi messaggi e foto. "Consegnato" compare quando l'hanno ricevuto tutti.
+- Le **chiamate di gruppo**, voce o video, arrivano a 5 persone. Chi arriva tardi trova il pulsante **Entra**.
+- Chi ha creato il gruppo può aggiungere e togliere persone. Se esce, il gruppo si chiude per tutti.
+- Due persone del gruppo che non sono amiche tra loro parlano solo attraverso il ponte e non vedono l'IP l'una dell'altra. Accanto al nome c'è un **+** per chiedere l'amicizia.
+
+## Video
+- Nella **Fotocamera** scegli **VIDEO** e premi il pulsante rosso. Anche con il selfie.
+- Mentre registri premi **K**: il telefono torna nella mano sinistra e continua a registrare.
+- Il microfono in alto a sinistra accende o spegne la tua voce. I suoni del gioco non vengono registrati.
+- I video sono nell'**Album**; il pulsante con la cartella apre il file `.avi`, che si vede con i normali lettori del PC.
+- Un video dura al massimo 10 minuti. Per ora non si può mandare in chat.
 
 ## Giochi
 | Gioco | Come si gioca | Classifica |
@@ -55,30 +70,23 @@ Dovete farlo **entrambi**, con il gioco aperto. Poi il telefono si ricollega da 
 - In **Impostazioni** scegli tema chiaro o scuro, sfondo e colore. Come sfondo va bene anche una tua foto.
 - In **Chiamate** c'è un tastierino: scrivi il nome di un amico coi tasti, come sui vecchi telefoni.
 
-## Instacraft (facoltativo)
-Serve un ponte acceso, gestito da uno di voi. Se è spento, tutto il resto del telefono funziona; in Instacraft si vedono i post già caricati e quelli nuovi partono quando il ponte torna.
+## Instacraft
+1. Uno di voi apre **Instacraft** e preme **Crea il tuo Instacraft**.
+2. Tocca l'icona del profilo, preme **Copia invito** e lo manda agli amici.
+3. Gli amici aprono **Instacraft** e premono **Incolla invito o link**.
 
-### Chi gestisce il ponte
-1. Su un PC o un servizio online con Java 21 avvia:
-
-   ```
-   java -jar instacraft-ponte.jar
-   ```
-
-2. Il programma scrive un link `http://INDIRIZZO:8490/#...`. Metti l'indirizzo del ponte al posto di `INDIRIZZO`. Su un PC di casa è il tuo IP pubblico, e devi aprire la porta TCP 8490 sul router.
-3. Copia il link, apri **Instacraft** nel telefono e premi **Incolla invito o link**.
-4. Tocca l'icona del profilo, premi **Copia invito** e manda l'invito agli amici.
-
-Il link del ponte serve una volta sola e solo a te: agli amici manda l'**invito**.
-
-### Gli amici
-Copia l'invito ricevuto, apri **Instacraft** e premi **Incolla invito o link**.
-
-### Da sapere
-- Post, commenti e foto sono cifrati: il ponte non può leggerli. Vede però gli IP di chi si collega e quanti dati passano.
+- Post, commenti e foto sono cifrati: il ponte non può leggerli.
 - Chi ha l'invito può leggere e pubblicare. Non si può togliere una singola persona: per farlo serve un gruppo nuovo.
-- I dati stanno nella cartella `ponte-dati`, accanto al programma. Non cancellarla. Alcuni servizi online gratuiti la svuotano a ogni riavvio.
-- Porta diversa: `java -jar instacraft-ponte.jar 9000`.
+- Se usavi già il programma `instacraft-ponte.jar` sul PC, continua a funzionare. Per i gruppi nuovi non serve più.
+
+## Il ponte
+È un programma in Rust acceso su Cloudflare, nel tuo account gratuito.
+Indirizzo: `resurgence-phone.resurgence-phone-ponte.workers.dev`, già scritto nella mod: non devi configurare nulla.
+ Porta le richieste di amicizia, fa da scorta quando il collegamento diretto non riesce e conserva Instacraft.
+
+- Non può leggere messaggi, voce, video o foto: sono cifrati da un telefono all'altro. Può vedere gli IP di chi si collega, quali telefoni si parlano e quanto.
+- Se si spegne o finisce il limite gratuito del giorno, gli amici già collegati direttamente continuano a chiamarsi e scriversi. Si fermano richieste nuove, Instacraft e chi passa dal ponte.
+- Il codice è nella cartella `ponte-cloudflare`. Per aggiornarlo: `npx wrangler deploy` da quella cartella.
 
 ## Segreti (non leggere se vuoi scoprirli da solo)
 Sono otto, e il conto si vede in fondo alle Impostazioni.

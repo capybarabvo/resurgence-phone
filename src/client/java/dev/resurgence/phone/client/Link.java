@@ -33,8 +33,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Direct, encrypted connection between two phones over UDP. Nothing passes through the Minecraft server.
- * Both players add each other's code; then both sides knock on the other's addresses until one gets through.
+ * Encrypted connection between two phones over UDP. Nothing passes through the Minecraft server.
+ * Friends tell each other their addresses, then both sides knock on them until one gets through.
+ * Members of a group who are not friends never learn an address: their packets pass, still sealed, through the bridge.
+ * The bridge also helps friends whose routers do not let them meet.
  * All the state of a peer belongs to the network thread; other threads only leave tasks for it.
  */
 final class Link {
@@ -51,12 +53,15 @@ final class Link {
 	/** What a friend code contains. */
 	record Code(byte[] key, String name, List<String> places) {}
 
-	private static final String PREFIX = "ECHO1-";
+	private static final String PREFIX = "ECHO1-", SAFE = "RP2-";
 	private static final int HELLO = 1, DATA = 2, HEAD = 18, PART = 1100, WINDOW = 48, MAX_MESSAGE = 400_000;
-	private static final int PING = 1, PONG = 2, PIECE = 3, ACK = 4, VIDEO = 5, AUDIO = 6, REPORT = 7, BYE = 8;
+	private static final int PING = 1, PONG = 2, PIECE = 3, ACK = 4, VIDEO = 5, AUDIO = 6, REPORT = 7, BYE = 8, AUDIOS = 9;
 	private static final byte MAGIC = (byte) 0xEC;
 	private static final long SILENCE = 15_000;
 	private static final String[][] STUN = {{"stun.cloudflare.com", "3478"}, {"stun.l.google.com", "19302"}};
+	/** Stands for "through the bridge" where an address is expected. */
+	private static final InetSocketAddress BRIDGE = InetSocketAddress.createUnresolved("bridge", 1);
+	private static final int BRIDGE_PART = 30_000;
 	private static final int COOKIE = 0x2112A442;
 
 	private static final class Piece {
@@ -70,7 +75,14 @@ final class Link {
 		final KeyPair eph;
 		final byte[] ephRaw;
 		final Set<InetSocketAddress> places = new LinkedHashSet<>();
-		InetSocketAddress addr;
+		InetSocketAddress addr, lastDirect;
+		/** Only accepted friends may know the address of this computer. */
+		boolean friend;
+		long tryingSince, directHeard, bridgeHello, absentUntil, lastProbe;
+		volatile boolean bridged;
+		final java.io.ByteArrayOutputStream voice = new java.io.ByteArrayOutputStream();
+		int voices;
+		long voiceSince;
 		byte[] theirEph, sendKey, recvKey;
 		long counter, newest, seen, helloTime, lastHello, lastHeard, lastPing, eager;
 		volatile boolean online;
@@ -96,6 +108,7 @@ final class Link {
 			helloKey = Vault.derive(secret, "echofono hello".getBytes(StandardCharsets.US_ASCII))[0];
 			eph = Vault.newLinkPair();
 			ephRaw = Vault.raw(eph.getPublic());
+			tryingSince = now();
 		}
 	}
 
@@ -112,6 +125,8 @@ final class Link {
 	private static volatile boolean closed;
 	/** Share of packets thrown away, to try bad connections. Always 0 in the game. */
 	static volatile double testLoss;
+	/** Two routers that never let the phones meet. Always false in the game. */
+	static volatile boolean testNoDirect;
 
 	/** Opens the socket on first use; players without friends never open it. */
 	static synchronized void start(Listener to) {
@@ -176,24 +191,69 @@ final class Link {
 		return p != null && p.online;
 	}
 
-	static void add(byte[] key, List<String> places, boolean eager) {
+	/** True when the friend is connected, but only through the bridge. */
+	static boolean bridged(UUID friend) {
+		Peer p = PEERS.get(friend);
+		return p != null && p.online && p.bridged;
+	}
+
+	static void add(byte[] key, List<String> places, boolean eager, boolean friend) {
 		TASKS.add(() -> {
 			try {
 				Peer p = PEERS.get(Vault.idOf(key));
 				if (p == null) PEERS.put(Vault.idOf(key), p = new Peer(key));
-				for (String s : places) {
-					InetSocketAddress a = parse(s);
-					if (a != null && p.places.size() < 16) p.places.add(a);
+				p.friend = friend;
+				if (!friend) {
+					p.places.clear();
+					p.lastDirect = null;
+					if (p.addr != BRIDGE) p.addr = null;
 				}
-				if (eager) p.eager = now() + 180_000;
+				if (friend) for (String s : places) {
+					InetSocketAddress a = parse(s);
+					if (a == null || p.places.contains(a)) continue;
+					if (p.places.size() >= 16) p.places.remove(p.places.iterator().next()); // the oldest
+					p.places.add(a);
+				}
+				if (eager) {
+					if (idle(p)) p.tryingSince = now();
+					p.eager = now() + 60_000;
+					p.absentUntil = 0;
+				}
 			} catch (GeneralSecurityException e) {
 				ResurgencePhone.LOG.warn("Friend key not usable", e);
 			}
 		});
 	}
 
+	/** Not a new try while one is going on: the bridge would never get its turn. */
+	private static boolean idle(Peer p) {
+		return !p.online && now() > p.eager;
+	}
+
 	static void remove(UUID friend) {
 		TASKS.add(() -> PEERS.remove(friend));
+	}
+
+	static void fromBridge(UUID from, byte[] packet) {
+		if (socket == null) return;
+		TASKS.add(() -> {
+			Peer p = PEERS.get(from);
+			// the bridge says who sent it: it must be the one the packet names
+			if (p == null || packet.length < HEAD + 16 || !Arrays.equals(p.tag, Arrays.copyOfRange(packet, 2, 10))) return;
+			try {
+				receive(packet, BRIDGE);
+			} catch (GeneralSecurityException e) {
+				ResurgencePhone.LOG.debug("Bridge packet", e);
+			}
+		});
+	}
+
+	/** The bridge does not know this phone now: it is off. */
+	static void absent(UUID friend) {
+		TASKS.add(() -> {
+			Peer p = PEERS.get(friend);
+			if (p != null) p.absentUntil = now() + (now() < p.eager ? 4_000 : 30_000);
+		});
 	}
 
 	/** Knocks often for a while: the player is looking at the contacts. */
@@ -213,23 +273,40 @@ final class Link {
 		Peer p = PEERS.get(friend);
 		if (p == null || jpeg.length > PART * 100) return;
 		TASKS.add(() -> {
-			int total = (jpeg.length + PART - 1) / PART, frame = p.frameOut++;
+			boolean bridge = p.addr == BRIDGE;
+			int part = bridge ? BRIDGE_PART : PART, total = (jpeg.length + part - 1) / part, frame = p.frameOut++;
+			if (bridge && Bridge.waiting() > 20) return; // counts as lost, so the video slows down
 			for (int i = 0; i < total; i++) {
-				int n = Math.min(PART, jpeg.length - i * PART);
-				secure(p, ByteBuffer.allocate(7 + n).put((byte) VIDEO).putInt(frame).put((byte) i).put((byte) total).put(jpeg, i * PART, n).array());
+				int n = Math.min(part, jpeg.length - i * part);
+				secure(p, ByteBuffer.allocate(7 + n).put((byte) VIDEO).putInt(frame).put((byte) i).put((byte) total).put(jpeg, i * part, n).array());
 			}
 		});
 	}
 
 	/** How much the video should slow down: 0 none, 3 most. */
 	static int pressure(UUID friend) {
-		Peer p = PEERS.get(friend);
+		Peer p = friend == null ? null : PEERS.get(friend);
 		return p == null ? 0 : p.pressure;
 	}
 
 	static void audio(UUID friend, int seq, byte[] data) {
 		Peer p = PEERS.get(friend);
-		if (p != null) TASKS.add(() -> secure(p, ByteBuffer.allocate(5 + data.length).put((byte) AUDIO).putInt(seq).put(data).array()));
+		if (p != null) TASKS.add(() -> {
+			if (p.addr != BRIDGE) {
+				secure(p, ByteBuffer.allocate(5 + data.length).put((byte) AUDIO).putInt(seq).put(data).array());
+				return;
+			}
+			// the bridge counts messages: three pieces of voice in each
+			if (p.voice.size() == 0) p.voiceSince = now();
+			p.voice.writeBytes(ByteBuffer.allocate(6 + data.length).putInt(seq).putShort((short) data.length).put(data).array());
+			if (++p.voices >= 3) speak(p);
+		});
+	}
+
+	private static void speak(Peer p) {
+		secure(p, Vault.join(new byte[] {AUDIOS}, p.voice.toByteArray()));
+		p.voice.reset();
+		p.voices = 0;
 	}
 
 	// ---- codes ----
@@ -243,8 +320,10 @@ final class Link {
 		codeUntil = now() + 900_000;
 	}
 
-	static String code(String name) {
+	/** Where this computer can be reached: for accepted friends only. */
+	static List<String> places() {
 		Set<String> places = new LinkedHashSet<>();
+		if (socket == null) return List.of();
 		if (publicPlace != null) places.add(publicPlace);
 		try {
 			for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
@@ -258,10 +337,21 @@ final class Link {
 		} catch (IOException e) {
 			ResurgencePhone.LOG.warn("Cannot list the network addresses", e);
 		}
+		return places.stream().limit(6).toList();
+	}
+
+	/** The code to give around: a key and a name, no address. */
+	static String code(String name) {
+		byte[] body = Vault.join(Vault.linkPublic, name.getBytes(StandardCharsets.UTF_8));
+		return SAFE + Vault.b64(Vault.join(body, Arrays.copyOf(Vault.sha(body), 3)));
+	}
+
+	/** The code of the first versions, with the addresses inside: works without the bridge. */
+	static String openCode(String name) {
 		ByteBuffer b = ByteBuffer.allocate(1200);
 		byte[] n = name.getBytes(StandardCharsets.UTF_8);
 		b.put(Vault.linkPublic).put((byte) n.length).put(n);
-		List<String> some = places.stream().limit(6).toList();
+		List<String> some = places();
 		b.put((byte) some.size());
 		for (String s : some) {
 			InetSocketAddress a = parse(s);
@@ -276,25 +366,25 @@ final class Link {
 	static Code read(String text) {
 		try {
 			String s = text.strip();
-			if (!s.startsWith(PREFIX) || s.length() > 1600) return null;
-			byte[] all = Vault.unb64(s.substring(PREFIX.length()));
+			boolean safe = s.startsWith(SAFE);
+			if (!safe && !s.startsWith(PREFIX) || s.length() > 1600) return null;
+			byte[] all = Vault.unb64(s.substring(safe ? SAFE.length() : PREFIX.length()));
 			byte[] body = Arrays.copyOf(all, all.length - 3);
 			if (!Arrays.equals(Arrays.copyOf(Vault.sha(body), 3), Arrays.copyOfRange(all, all.length - 3, all.length))) return null;
 			ByteBuffer b = ByteBuffer.wrap(body);
 			byte[] key = new byte[32];
 			b.get(key);
-			byte[] n = new byte[b.get()];
+			byte[] n = new byte[safe ? Math.min(40, b.remaining()) : b.get()];
 			b.get(n);
 			List<String> places = new ArrayList<>();
-			int count = b.get();
+			int count = safe ? 0 : b.get();
 			for (int i = 0; i < count && i < 8; i++) {
 				byte[] raw = new byte[b.get()];
 				b.get(raw);
 				places.add(text(new InetSocketAddress(InetAddress.getByAddress(raw), b.getShort() & 0xFFFF)));
 			}
 			if (Arrays.equals(key, Vault.linkPublic)) return null;
-			String name = new String(n, StandardCharsets.UTF_8).replaceAll("[^A-Za-z0-9_]", "");
-			return new Code(key, name.isEmpty() ? "?" : name, places);
+			return new Code(key, Friends.name(new String(n, StandardCharsets.UTF_8)), places);
 		} catch (RuntimeException | IOException e) {
 			return null;
 		}
@@ -358,16 +448,32 @@ final class Link {
 		long t = now();
 		if (p.online && t - p.lastHeard > SILENCE) {
 			p.online = false;
+			p.tryingSince = t;
 			listener.online(p.id, false);
 		}
 		if (!p.online) {
-			if (t - p.lastHello > (t < p.eager ? 500 : 10_000)) {
+			boolean eager = t < p.eager;
+			if (p.friend && t - p.lastHello > (eager ? 500 : 10_000)) {
 				p.lastHello = t;
 				Set<InetSocketAddress> to = new LinkedHashSet<>(p.places);
-				if (p.addr != null) to.add(p.addr);
+				if (p.lastDirect != null) to.add(p.lastDirect);
 				for (InetSocketAddress a : to) hello(p, a);
 			}
+			// friends get some time to meet directly first
+			if (Bridge.ready() && t > p.absentUntil && (!p.friend || t - p.tryingSince > 5_000) && t - p.bridgeHello > (eager ? 1_500 : 20_000)) {
+				p.bridgeHello = t;
+				hello(p, BRIDGE);
+			}
 			return;
+		}
+		if (p.addr != BRIDGE && t - p.directHeard > 9_000 && Bridge.ready() && t > p.absentUntil) p.addr = BRIDGE;
+		p.bridged = p.addr == BRIDGE;
+		if (p.voices > 0 && t - p.voiceSince > 80) speak(p);
+		if (p.addr == BRIDGE && p.friend && t - p.lastProbe > 10_000) {
+			// the direct way is better: use it as soon as an answer comes back on it
+			p.lastProbe = t;
+			for (InetSocketAddress a : p.places) secure(p, new byte[] {PING}, a);
+			if (p.lastDirect != null && !p.places.contains(p.lastDirect)) secure(p, new byte[] {PING}, p.lastDirect);
 		}
 		if (t - p.lastPing > 4000) {
 			p.lastPing = t;
@@ -407,8 +513,12 @@ final class Link {
 		}
 	}
 
-	private static void out(byte[] data, InetSocketAddress to) {
-		if (testLoss > 0 && Math.random() < testLoss) return;
+	private static void out(Peer p, byte[] data, InetSocketAddress to) {
+		if (to == BRIDGE) {
+			Bridge.relay(p.id, data);
+			return;
+		}
+		if (testLoss > 0 && Math.random() < testLoss || p != null && testNoDirect) return;
 		try {
 			socket.send(new DatagramPacket(data, data.length, to));
 		} catch (IOException e) {
@@ -421,15 +531,19 @@ final class Link {
 		byte[] seen = p.theirEph == null ? new byte[8] : Arrays.copyOf(Vault.sha(p.theirEph), 8);
 		ByteBuffer b = ByteBuffer.allocate(74).put(MAGIC).put((byte) HELLO).put(myTag).put(p.ephRaw).putLong(System.currentTimeMillis()).put(seen);
 		b.put(Vault.mac(p.helloKey, Vault.linkPublic, Arrays.copyOf(b.array(), 58)), 0, 16);
-		out(b.array(), to);
+		out(p, b.array(), to);
 	}
 
 	private static void secure(Peer p, byte[] body) {
-		if (p.sendKey == null || p.addr == null) return;
+		secure(p, body, p.addr);
+	}
+
+	private static void secure(Peer p, byte[] body, InetSocketAddress to) {
+		if (p.sendKey == null || to == null) return;
 		long c = ++p.counter;
 		byte[] head = ByteBuffer.allocate(HEAD).put(MAGIC).put((byte) DATA).put(myTag).putLong(c).array();
 		try {
-			out(Vault.join(head, Vault.seal(p.sendKey, nonce(c), head, body)), p.addr);
+			out(p, Vault.join(head, Vault.seal(p.sendKey, nonce(c), head, body)), to);
 		} catch (GeneralSecurityException e) {
 			ResurgencePhone.LOG.warn("Cannot encrypt", e);
 		}
@@ -448,7 +562,8 @@ final class Link {
 		byte[] tag = Arrays.copyOfRange(d, 2, 10);
 		Peer p = null;
 		for (Peer q : PEERS.values()) if (Arrays.equals(q.tag, tag)) p = q;
-		if (p == null) return; // strangers get no answer at all
+		if (p == null || !p.friend && from != BRIDGE) return; // strangers get no answer at all
+		if (from != BRIDGE && testNoDirect) return;
 		if (d[1] == HELLO && d.length == 74) knocked(p, d, from);
 		else if (d[1] == DATA) data(p, d, from);
 	}
@@ -487,6 +602,7 @@ final class Link {
 			}
 		}
 		if (!p.online) p.addr = from;
+		if (from != BRIDGE) p.directHeard = now();
 		boolean known = Arrays.equals(seen, Arrays.copyOf(Vault.sha(p.ephRaw), 8));
 		if (!known || !p.online) {
 			long t = now();
@@ -502,7 +618,10 @@ final class Link {
 		p.lastHeard = now();
 		if (p.online) return;
 		p.online = true;
-		if (p.addr != null) {
+		p.bridged = p.addr == BRIDGE;
+		p.lastProbe = now();
+		if (p.addr != null && p.addr != BRIDGE) {
+			p.lastDirect = p.addr;
 			// remember the address that worked, best first
 			List<String> all = new ArrayList<>(List.of(text(p.addr)));
 			for (InetSocketAddress a : p.places) if (!all.contains(text(a)) && all.size() < 8) all.add(text(a));
@@ -525,16 +644,21 @@ final class Link {
 			long step = c - p.newest;
 			p.seen = step > 63 ? 1 : p.seen << step | 1;
 			p.newest = c;
-			p.addr = from; // the friend's router may have changed the port
+			if (from != BRIDGE && p.addr != BRIDGE) p.addr = p.lastDirect = from; // the friend's router may have changed the port
+			else if (from == BRIDGE && now() - p.directHeard > 6_000) p.addr = BRIDGE;
 		} else {
 			p.seen |= 1L << (p.newest - c);
 		}
+		if (from != BRIDGE) p.directHeard = now();
 		alive(p);
 		if (body.length == 0) return;
 		ByteBuffer b = ByteBuffer.wrap(body, 1, body.length - 1);
 		switch (body[0]) {
 			case BYE -> p.lastHeard = now() - SILENCE - 1;
-			case PING -> secure(p, new byte[] {PONG});
+			case PING -> secure(p, new byte[] {PONG}, from);
+			case PONG -> {
+				if (from != BRIDGE && p.addr == BRIDGE) p.addr = p.lastDirect = from; // our packets get there and theirs get here
+			}
 			case PIECE -> {
 				if (body.length < 6) return;
 				int seq = b.getInt();
@@ -578,6 +702,14 @@ final class Link {
 			case AUDIO -> {
 				if (body.length > 5) listener.audio(p.id, b.getInt(), Arrays.copyOfRange(body, 5, body.length));
 			}
+			case AUDIOS -> {
+				while (b.remaining() > 6) {
+					int seq = b.getInt();
+					byte[] data = new byte[Math.min(b.getShort() & 0xFFFF, b.remaining())];
+					b.get(data);
+					listener.audio(p.id, seq, data);
+				}
+			}
 			case REPORT -> {
 				if (body.length < 9) return;
 				int last = b.getInt(), whole = b.getInt();
@@ -602,7 +734,7 @@ final class Link {
 		stunSent = t;
 		stunId = Vault.random(12);
 		byte[] ask = ByteBuffer.allocate(20).putShort((short) 1).putShort((short) 0).putInt(COOKIE).put(stunId).array();
-		for (InetSocketAddress s : stunServers) out(ask, s);
+		for (InetSocketAddress s : stunServers) out(null, ask, s);
 	}
 
 	private static void stunAnswer(byte[] d) {

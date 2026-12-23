@@ -1,27 +1,67 @@
 package dev.resurgence.phone.client;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import dev.resurgence.phone.ResurgencePhone;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 
-/** The call seen from this player: state, outgoing video, incoming video. Main thread only. */
+/**
+ * The call seen from this player: state, outgoing video, incoming video. Main thread only.
+ * In the call of a group every phone talks to every other one; nobody is in the middle.
+ */
 public final class CallClient {
 	private CallClient() {}
 
 	public enum State { NONE, RINGING, INCOMING, CONNECTED }
 
-	static final Identifier VIDEO = ResurgencePhone.id("peer");
+	/** Somebody who is in the call with us. */
+	static final class Party {
+		final UUID id;
+		final int slot;
+		boolean camera, muted;
+
+		Party(UUID id, int slot) {
+			this.id = id;
+			this.slot = slot;
+		}
+
+		Moving film() {
+			return FILMS[slot];
+		}
+	}
+
+	/** A call that goes on in a group, also when we are not in it. */
+	private static final class Ongoing {
+		final String call;
+		final Set<UUID> in = new LinkedHashSet<>();
+
+		Ongoing(String call) {
+			this.call = call;
+		}
+	}
+
+	/** Without this player. */
+	static final int MAX_PARTIES = 5;
+	private static final Moving[] FILMS = new Moving[MAX_PARTIES];
+
+	static {
+		for (int i = 0; i < MAX_PARTIES; i++) FILMS[i] = new Moving("peer" + i);
+	}
+
 	private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "Resurgence Phone video");
 		t.setDaemon(true);
@@ -29,16 +69,21 @@ public final class CallClient {
 	});
 
 	static State state = State.NONE;
+	/** The friend of a normal call; null in the call of a group. */
 	static UUID peer;
+	/** The group of the call, or null. */
+	static String group;
 	static String name = "";
-	static boolean video, outgoing, muted, speaker, camera, peerCamera, peerMuted;
+	static boolean video, outgoing, muted, speaker, camera;
+	static final Map<UUID, Party> parties = new LinkedHashMap<>();
+	/** Whose voice we let in; also read by the network thread. */
+	static final Set<UUID> talking = ConcurrentHashMap.newKeySet();
+	private static final Map<String, Ongoing> ONGOING = new HashMap<>();
 	static long started;
-	static int videoW, videoH;
 	static int framesSent, framesShown;
 	static long bytesSent;
 	private static boolean cameraSent;
-	private static DynamicTexture texture;
-	private static long lastFrame, seenPass;
+	private static long lastFrame, seenPass, aloneSince;
 	private static final AtomicInteger encoding = new AtomicInteger(), decoding = new AtomicInteger();
 	private static int ringTicks;
 	private static boolean refused;
@@ -61,24 +106,51 @@ public final class CallClient {
 	}
 
 	static String clock() {
-		int s = seconds();
-		return String.format("%02d:%02d", s / 60, s % 60);
+		return Video.clock(seconds());
 	}
 
-	private static boolean act(String event, boolean flag) {
-		return peer != null && Friends.call(peer, call, event, flag);
+	/** The other one of a normal call, once connected. */
+	static Party other() {
+		return peer == null ? null : parties.get(peer);
 	}
 
-	private static void begin(State next, UUID who, String id, boolean withVideo) {
+	/** The worst connection of the call, 0 to 3. */
+	static int pressure() {
+		return group == null ? Link.pressure(peer) : parties.keySet().stream().mapToInt(Link::pressure).max().orElse(0);
+	}
+
+	/** Who is in the call of this group now; empty when there is none. */
+	static Set<UUID> ongoing(String groupId) {
+		Ongoing o = ONGOING.get(groupId);
+		return o == null ? Set.of() : o.in;
+	}
+
+	private static void act(String event, boolean flag) {
+		if (group == null) Friends.call(peer, call, event, flag);
+		else for (UUID id : List.copyOf(parties.keySet())) Friends.groupCall(id, group, call, event, flag);
+	}
+
+	/** Everybody in the group must know where a call goes on, not only who is in it. */
+	private static void tell(String event, boolean flag) {
+		Store.Group g = Store.book.groups.get(group);
+		if (g != null) for (String id : g.members.keySet()) Friends.groupCall(UUID.fromString(id), group, call, event, flag);
+	}
+
+	private static void begin(State next, UUID who, Store.Group g, String id, boolean withVideo) {
+		Video.stop();
 		state = next;
-		outgoing = next == State.RINGING;
+		outgoing = next != State.INCOMING;
 		peer = who;
+		group = g == null ? null : g.id;
 		call = id;
-		name = Store.contact(who) == null ? "?" : Store.contact(who).name;
+		name = g == null ? Store.nameOf(who) : g.name;
 		video = camera = cameraSent = withVideo;
-		muted = speaker = peerMuted = peerCamera = refused = false;
-		videoW = ringTicks = 0;
-		began = System.currentTimeMillis();
+		muted = speaker = refused = false;
+		parties.clear();
+		talking.clear();
+		for (Moving m : FILMS) m.hide();
+		ringTicks = 0;
+		began = aloneSince = System.currentTimeMillis();
 		Lens.front = true;
 		PhoneView.stowed = false;
 		PhoneUi.showCall();
@@ -90,21 +162,61 @@ public final class CallClient {
 			PhoneUi.toast(PhoneUi.tr("call.unreachable"));
 			return;
 		}
-		begin(State.RINGING, id, UUID.randomUUID().toString(), withVideo);
+		begin(State.RINGING, id, null, UUID.randomUUID().toString(), withVideo);
 		act("dial", withVideo);
+	}
+
+	/** Calls the group, or enters the call that goes on there. */
+	static void dial(Store.Group g, boolean withVideo) {
+		if (active() || g.over) return;
+		Link.hurry();
+		Ongoing o = ONGOING.get(g.id);
+		if (o != null) {
+			if (o.in.size() >= MAX_PARTIES) {
+				PhoneUi.toast(PhoneUi.tr("call.full"));
+				return;
+			}
+			begin(State.RINGING, null, g, o.call, withVideo);
+			enter();
+			return;
+		}
+		if (g.members.keySet().stream().noneMatch(id -> Link.online(UUID.fromString(id)))) {
+			PhoneUi.toast(PhoneUi.tr("call.nobody"));
+			return;
+		}
+		begin(State.RINGING, null, g, UUID.randomUUID().toString(), withVideo);
+		tell("dial", withVideo);
+	}
+
+	/** We are in the call of the group from now; the others answer with "here". */
+	private static void enter() {
+		connected();
+		cameraSent = camera;
+		tell("join", camera);
 	}
 
 	static void accept() {
 		if (state != State.INCOMING) return;
+		if (group != null) {
+			if (ongoing(group).size() >= MAX_PARTIES) {
+				refused = true;
+				end("full");
+				return;
+			}
+			enter();
+			return;
+		}
 		act("accept", camera);
 		cameraSent = camera;
-		connected(video);
+		connected();
+		add(peer, video);
 	}
 
 	static void hangup() {
 		if (!active()) return;
 		refused = state == State.INCOMING;
-		act(refused ? "decline" : "hangup", false);
+		if (group == null) act(refused ? "decline" : "hangup", false);
+		else if (!refused) tell("leave", false);
 		end("ended");
 	}
 
@@ -118,21 +230,41 @@ public final class CallClient {
 		Voice.volume = speaker ? 2 : 1;
 	}
 
-	private static void connected(boolean theirCamera) {
+	private static void connected() {
 		state = State.CONNECTED;
-		started = System.currentTimeMillis();
-		peerCamera = theirCamera;
-		Voice.muted = false;
-		Voice.volume = 1;
-		Voice.start(peer);
+		started = aloneSince = System.currentTimeMillis();
+		Voice.muted = muted;
+		Voice.volume = speaker ? 2 : 1;
+		Voice.start();
 		play(SoundEvents.AMETHYST_BLOCK_RESONATE, 1.4F);
 		PhoneUi.showCall();
+	}
+
+	private static Party add(UUID id, boolean theirCamera) {
+		Party p = parties.get(id);
+		if (p == null) {
+			if (parties.size() >= MAX_PARTIES) return null;
+			int slot = 0;
+			while (used(slot)) slot++;
+			p = new Party(id, slot);
+			p.film().hide();
+			parties.put(id, p);
+			talking.add(id);
+		}
+		p.camera = theirCamera;
+		PhoneUi.dirty();
+		return p;
+	}
+
+	private static boolean used(int slot) {
+		return parties.values().stream().anyMatch(p -> p.slot == slot);
 	}
 
 	/** Closes the call on this side and writes it in the recents. */
 	private static void end(String why) {
 		Store.CallEntry e = new Store.CallEntry();
-		e.id = peer.toString();
+		e.id = peer == null ? "" : peer.toString();
+		e.group = group;
 		e.name = name;
 		e.outgoing = outgoing;
 		e.video = video;
@@ -142,7 +274,10 @@ public final class CallClient {
 		Store.addCall(e);
 		Voice.stop();
 		state = State.NONE;
-		videoW = 0;
+		peer = null;
+		group = null;
+		parties.clear();
+		talking.clear();
 		camera = cameraSent = false;
 		play(SoundEvents.AMETHYST_BLOCK_HIT, 0.6F);
 		PhoneUi.toast(PhoneUi.tr("call." + why));
@@ -161,12 +296,13 @@ public final class CallClient {
 				if (id.compareTo(call) < 0) {
 					call = id;
 					act("accept", camera);
-					connected(flag);
+					connected();
+					add(from, flag);
 				}
 			} else if (active()) {
 				Friends.call(from, id, "busy", false);
 			} else {
-				begin(State.INCOMING, from, id, flag);
+				begin(State.INCOMING, from, null, id, flag);
 			}
 			return;
 		}
@@ -177,22 +313,112 @@ public final class CallClient {
 		}
 		switch (event) {
 			case "accept" -> {
-				if (state == State.RINGING) connected(flag);
+				if (state != State.RINGING) return;
+				connected();
+				add(from, flag);
 			}
 			case "decline" -> end("declined");
 			case "busy" -> end("busy");
 			case "away" -> end("unreachable");
 			case "hangup" -> end("ended");
-			case "camera" -> {
-				peerCamera = flag;
-				if (!flag) videoW = 0;
-			}
-			case "mute" -> peerMuted = flag;
-			default -> { }
+			default -> set(from, event, flag);
 		}
 	}
 
-	/** The direct link with a friend opened or closed. */
+	private static void set(UUID from, String event, boolean flag) {
+		Party p = parties.get(from);
+		if (p == null) return;
+		if (event.equals("mute")) p.muted = flag;
+		if (event.equals("camera")) {
+			p.camera = flag;
+			if (!flag) p.film().hide();
+		}
+	}
+
+	/**
+	 * The same for a group. "dial", "join", "here" and "on" all say that the sender is in the call: who started it, who
+	 * has just entered, who answers to that, and who tells it to a phone that has just connected.
+	 */
+	static void onGroupEvent(UUID from, Store.Group g, String id, String event, boolean flag) {
+		boolean here = active() && g.id.equals(group);
+		Ongoing o = ONGOING.get(g.id);
+		switch (event) {
+			case "leave" -> {
+				if (o != null && o.call.equals(id)) left(g.id, from);
+				return;
+			}
+			case "mute", "camera" -> {
+				if (here && id.equals(call)) set(from, event, flag);
+				return;
+			}
+			case "dial", "join", "here", "on" -> { }
+			default -> {
+				return;
+			}
+		}
+		boolean dial = event.equals("dial");
+		if (here && !id.equals(call)) {
+			if (state == State.CONNECTED) {
+				if (dial) Friends.groupCall(from, g.id, call, "on", camera);
+				return;
+			}
+			// two calls started at the same moment: the one with people in it, or the smaller id on all sides
+			if (dial && id.compareTo(call) > 0) return;
+			call = id;
+			o = null;
+			if (state == State.RINGING) {
+				ONGOING.put(g.id, o = new Ongoing(id));
+				o.in.add(from);
+				enter();
+				add(from, flag);
+				return;
+			}
+		}
+		if (o == null || !o.call.equals(id)) ONGOING.put(g.id, o = new Ongoing(id));
+		boolean fresh = o.in.isEmpty();
+		o.in.add(from);
+		if (here) {
+			if (state == State.RINGING) connected();
+			if (state == State.CONNECTED) {
+				boolean known = parties.containsKey(from);
+				if (add(from, flag) == null) return;
+				if (event.equals("join") || event.equals("on") && !known) {
+					Friends.groupCall(from, g.id, call, "here", cameraSent);
+					if (muted) Friends.groupCall(from, g.id, call, "mute", true);
+				}
+			}
+		} else if (dial && !active() && Minecraft.getInstance().player != null) {
+			begin(State.INCOMING, null, g, id, flag);
+		} else if (fresh) {
+			PhoneUi.note(new PhoneUi.Note("call", PhoneUi.GREEN, g.name, PhoneUi.tr("group.calling"), PhoneUi.App.CHAT, null, "group:" + g.id));
+		}
+		PhoneUi.dirty();
+	}
+
+	/** Somebody is no longer in the call of a group. */
+	private static void left(String groupId, UUID who) {
+		Ongoing o = ONGOING.get(groupId);
+		if (o == null || !o.in.remove(who)) return;
+		if (o.in.isEmpty()) ONGOING.remove(groupId);
+		PhoneUi.dirty();
+		if (!active() || !groupId.equals(group)) return;
+		boolean was = parties.remove(who) != null;
+		talking.remove(who);
+		if (state == State.INCOMING && o.in.isEmpty()) {
+			end("ended");
+		} else if (state == State.CONNECTED && was && parties.isEmpty()) {
+			tell("leave", false);
+			end("ended");
+		}
+	}
+
+	/** The group was closed, or we are no longer in it. */
+	static void onGroupOver(String groupId) {
+		if (active() && groupId.equals(group)) hangup();
+		ONGOING.remove(groupId);
+	}
+
+	/** The link with a friend opened or closed. */
 	static void onLink(UUID friend, boolean online) {
 		if (online && lost != null && friend.equals(lostPeer)) {
 			Friends.call(friend, lost, "hangup", false);
@@ -202,6 +428,12 @@ public final class CallClient {
 			lost = call;
 			lostPeer = peer;
 			end("lost");
+		}
+		if (!online) {
+			for (String g : List.copyOf(ONGOING.keySet())) left(g, friend);
+		} else if (group != null && state != State.INCOMING) {
+			Store.Group g = Store.book.groups.get(group);
+			if (g != null && g.members.containsKey(friend.toString())) Friends.groupCall(friend, group, call, state == State.RINGING ? "dial" : "on", cameraSent);
 		}
 	}
 
@@ -215,9 +447,10 @@ public final class CallClient {
 			if (t < 12 && t % 4 == 0) play(SoundEvents.AMETHYST_BLOCK_CHIME, state == State.RINGING ? 0.7F : t == 4 ? 1.6F : 1.2F);
 		}
 		if (!active()) return;
-		long waiting = System.currentTimeMillis() - began;
+		long now = System.currentTimeMillis(), waiting = now - began;
 		if (state == State.RINGING && waiting > 30_000) {
-			act("hangup", false);
+			if (group == null) act("hangup", false);
+			else tell("leave", false);
 			end("no_answer");
 			return;
 		}
@@ -225,43 +458,47 @@ public final class CallClient {
 			end("no_answer");
 			return;
 		}
-		// the peer must know when the camera stops, also when the phone goes back in the pocket
-		boolean now = camera && PhoneView.visible();
-		if (now != cameraSent && state != State.INCOMING) {
-			cameraSent = now;
-			act("camera", now);
+		if (!parties.isEmpty()) aloneSince = now;
+		if (state == State.CONNECTED && now - aloneSince > 15_000) {
+			if (group != null) tell("leave", false);
+			end("lost");
+			return;
+		}
+		// the others must know when the camera stops, also when the phone goes back in the pocket
+		boolean on = camera && PhoneView.visible();
+		if (on != cameraSent && state != State.INCOMING) {
+			cameraSent = on;
+			act("camera", on);
 		}
 		if (state == State.CONNECTED && seconds() > 0) PhoneUi.dirtySlow();
 	}
 
 	/** Called every frame: sends one picture when a new one is ready and the previous one has left. */
 	static void stream() {
-		if (state != State.CONNECTED || !cameraSent || Lens.passCount == seenPass || encoding.get() > 0) return;
-		int q = Store.settings.quality;
-		int slow = Link.pressure(peer); // 0 when the friend receives everything, up to 3
-		long gap = 1_000_000_000L / new int[] {8, 12, 18}[q] * (2 + slow) / 2;
+		if (state != State.CONNECTED || !cameraSent || parties.isEmpty() || Lens.passCount == seenPass || encoding.get() > 0) return;
+		int q = Store.settings.quality, many = parties.size();
+		// 0 when the friend receives everything, up to 3; in a group who has a bad line only misses some pictures
+		int slow = parties.keySet().stream().mapToInt(Link::pressure).min().orElse(0);
+		long gap = 1_000_000_000L / new int[] {8, 12, 18}[q] * (2 + slow) / 2 * (3 + many) / 4;
 		long now = System.nanoTime();
 		if (now - lastFrame < gap) return;
 		lastFrame = now;
 		seenPass = Lens.passCount;
-		float quality = new float[] {0.4F, 0.55F, 0.8F}[q] - slow * 0.1F;
+		float quality = new float[] {0.4F, 0.55F, 0.8F}[q] - slow * 0.1F - (many > 2 ? 0.1F : 0);
+		int limit = many > 2 ? MAX_FRAME / 2 : MAX_FRAME;
 		encoding.incrementAndGet();
-		long pass = Lens.passCount;
-		boolean[] started = {false};
-		Lens.read(q == 0 ? 4 : 2, image -> {
-			started[0] = true;
+		boolean asked = Lens.read(q == 0 || many > 3 ? 4 : 2, image -> {
 			WORKER.execute(() -> {
 				try {
-					byte[] data = Pictures.toJpeg(image, quality);
-					if (data.length > MAX_FRAME) data = Pictures.toJpeg(image, 0.25F);
+					byte[] data = Pictures.toJpeg(image, Math.max(0.2F, quality));
+					if (data.length > limit) data = Pictures.toJpeg(image, 0.25F);
 					byte[] ready = data;
-					if (ready.length <= MAX_FRAME) {
+					if (ready.length <= limit) {
 						Minecraft.getInstance().execute(() -> {
-							if (state == State.CONNECTED && cameraSent) {
-								Link.video(peer, ready);
-								framesSent++;
-								bytesSent += ready.length;
-							}
+							if (state != State.CONNECTED || !cameraSent) return;
+							for (UUID id : parties.keySet()) if (framesSent % (1 + Link.pressure(id) - Math.min(slow, Link.pressure(id))) == 0) Link.video(id, ready);
+							framesSent++;
+							bytesSent += ready.length;
 						});
 					}
 				} catch (IOException e) {
@@ -271,7 +508,7 @@ public final class CallClient {
 				}
 			});
 		});
-		if (Lens.readyW == 0) encoding.set(0);
+		if (!asked) encoding.set(0);
 	}
 
 	/** A readback can be lost when the picture size changes; do not wait forever. */
@@ -279,33 +516,23 @@ public final class CallClient {
 		if (encoding.get() > 0 && System.nanoTime() - lastFrame > 1_000_000_000L) encoding.set(0);
 	}
 
-	static void onFrame(byte[] jpeg) {
-		if (state != State.CONNECTED || decoding.get() > 2) return;
+	static void onFrame(UUID from, byte[] jpeg) {
+		if (state != State.CONNECTED || !parties.containsKey(from) || decoding.get() > 1 + parties.size()) return;
 		decoding.incrementAndGet();
 		WORKER.execute(() -> {
 			try {
 				BufferedImage img = Pictures.fromJpeg(jpeg, 1024);
-				Minecraft.getInstance().execute(() -> show(img));
+				Minecraft.getInstance().execute(() -> {
+					Party p = parties.get(from);
+					if (state != State.CONNECTED || p == null || !p.camera) return;
+					p.film().show(img);
+					framesShown++;
+				});
 			} catch (IOException e) {
 				ResurgencePhone.LOG.debug("Bad video frame", e);
 			} finally {
 				decoding.decrementAndGet();
 			}
 		});
-	}
-
-	private static void show(BufferedImage img) {
-		if (state != State.CONNECTED || !peerCamera) return;
-		int w = img.getWidth(), h = img.getHeight();
-		if (texture == null || texture.getPixels().getWidth() != w || texture.getPixels().getHeight() != h) {
-			texture = new DynamicTexture(() -> "Resurgence Phone video", new NativeImage(w, h, false));
-			Minecraft.getInstance().getTextureManager().register(VIDEO, texture); // closes the old one
-		}
-		Pictures.copy(img, texture.getPixels(), true);
-		texture.upload();
-		framesShown++;
-		if (videoW != w || videoH != h) PhoneUi.dirty();
-		videoW = w;
-		videoH = h;
 	}
 }

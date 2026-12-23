@@ -47,6 +47,10 @@ final class PhoneHud {
 		return note != null && System.currentTimeMillis() - since < STAY && !Store.settings.silent ? note : null;
 	}
 
+	static void forget(String ref) {
+		if (note != null && ref.equals(note.ref())) note = null;
+	}
+
 	static void clear() {
 		note = null;
 	}
@@ -62,13 +66,13 @@ final class PhoneHud {
 		}
 		if (mc.options.hideGui) return;
 		long now = System.currentTimeMillis();
-		String key = PhoneClient.OPEN.getTranslatedKeyMessage().getString().toUpperCase(java.util.Locale.ROOT);
+		String key = PhoneClient.name(PhoneClient.OPEN);
 		if (call) {
 			if (callSince == 0) callSince = now;
 			boolean ringing = CallClient.state == CallClient.State.INCOMING;
-			String body = ringing ? PhoneUi.tr(CallClient.video ? "hud.video" : "hud.voice") + " · " + PhoneUi.tr("hud.answer", key, PhoneClient.STOW.getTranslatedKeyMessage().getString().toUpperCase(java.util.Locale.ROOT))
+			String body = ringing ? PhoneUi.tr(CallClient.video ? "hud.video" : "hud.voice") + " · " + PhoneUi.tr("hud.answer", key, PhoneClient.name(PhoneClient.STOW))
 					: CallClient.clock() + " · " + PhoneUi.tr("hud.back", key);
-			card(g, mc.font, CallClient.name, body, CallClient.peer, "", 0, ringing, slide(now - callSince));
+			card(g, mc.font, CallClient.name, body, CallClient.peer, "people", 0xFF8E6BE8, ringing, slide(now - callSince));
 			return;
 		}
 		PhoneUi.Note n = current();
@@ -95,8 +99,8 @@ final class PhoneHud {
 		g.pose().translate(0, (float) (-(HIGH + 12) * (1 - in)));
 		if (who != null) {
 			// the card has a round window here
-			Store.Contact c = Store.contact(who);
-			Identifier skin = Friends.skin(c == null || c.game == null ? new UUID(0, 0) : c.game).body().texturePath();
+			UUID game = Store.gameOf(who);
+			Identifier skin = Friends.skin(game == null ? new UUID(0, 0) : game).body().texturePath();
 			g.blit(RenderPipelines.GUI_TEXTURED, skin, x + 6, y + 6, 8, 8, 24, 24, 8, 8, 64, 64);
 			g.blit(RenderPipelines.GUI_TEXTURED, skin, x + 6, y + 6, 40, 8, 24, 24, 8, 8, 64, 64);
 		}

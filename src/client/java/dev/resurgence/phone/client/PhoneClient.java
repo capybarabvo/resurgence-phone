@@ -31,20 +31,60 @@ public final class PhoneClient implements ClientModInitializer {
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
 			// also after a change of server inside a network: a call goes on
+			Video.stop();
 			PhoneView.reset();
 			Lens.reset();
 			PhoneUi.newWorld();
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(PhoneClient::clear));
 		ClientLifecycleEvents.CLIENT_STARTED.register(mc -> Friends.start());
-		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> Link.bye());
+		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
+			Video.finish();
+			Link.bye();
+		});
 		ClientTickEvents.END_CLIENT_TICK.register(PhoneClient::tick);
 	}
 
 	private static void clear() {
 		CallClient.hangup();
+		Video.stop();
 		PhoneView.reset();
 		Lens.reset();
+	}
+
+	/** From the pocket to the left hand, and from there up to the eyes. A call or a notification opens it at once. */
+	static void take() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null || mc.screen != null) return;
+		if (PhoneView.out() || CallClient.state == CallClient.State.INCOMING || PhoneHud.current() != null) {
+			open();
+			return;
+		}
+		PhoneView.stowed = false;
+		PhoneView.held = true;
+		if (Store.settings.handHints < 4) {
+			Store.settings.handHints++;
+			Store.saveSettings();
+			mc.gui.setOverlayMessage(net.minecraft.network.chat.Component.literal(PhoneUi.tr("hint.hand", name(OPEN), name(STOW))), false);
+		}
+	}
+
+	/** Back to the pocket; a video that is being recorded ends and is saved. */
+	static void stow() {
+		if (CallClient.state == CallClient.State.INCOMING) {
+			CallClient.hangup();
+			return;
+		}
+		boolean out = PhoneView.out();
+		if (!out && !CallClient.active()) return;
+		Video.stop();
+		PhoneView.held = false;
+		PhoneView.stowed = out && CallClient.active();
+		PhoneUi.lock();
+	}
+
+	static String name(KeyMapping key) {
+		return key.getTranslatedKeyMessage().getString().toUpperCase(java.util.Locale.ROOT);
 	}
 
 	static void open() {
@@ -61,10 +101,10 @@ public final class PhoneClient implements ClientModInitializer {
 	}
 
 	private static void tick(Minecraft mc) {
-		while (OPEN.consumeClick()) open();
-		while (STOW.consumeClick()) if (CallClient.state == CallClient.State.INCOMING) CallClient.hangup();
-		else if (CallClient.active()) PhoneView.stowed = !PhoneView.stowed;
+		while (OPEN.consumeClick()) take();
+		while (STOW.consumeClick()) stow();
 		PhoneView.tick();
+		Friends.tick();
 		Insta.tick();
 		if (mc.player == null) return;
 		CallClient.tick();

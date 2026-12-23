@@ -56,6 +56,8 @@ final class Insta {
 
 	static final class State {
 		String url, token, key;
+		/** The group is on the bridge of the mod, which knows it by its token. */
+		boolean cloud;
 		int next, unreadable;
 		List<Event> events = new ArrayList<>();
 		List<Out> out = new ArrayList<>();
@@ -111,6 +113,7 @@ final class Insta {
 				next.url = in.url;
 				next.token = in.token;
 				next.key = in.key;
+				next.cloud = in.cloud;
 			} else {
 				URI u = URI.create(s);
 				next.url = u.getScheme() + "://" + u.getAuthority();
@@ -131,11 +134,26 @@ final class Insta {
 		return true;
 	}
 
+	/** A new group on the bridge of the mod: nobody has to keep a computer on. */
+	static void create() {
+		State next = new State();
+		next.url = Bridge.base();
+		next.cloud = true;
+		next.token = Vault.b64(Vault.random(32));
+		next.key = Vault.b64(Vault.random(32));
+		state = next;
+		lastSync = 0;
+		tried = false;
+		rebuild();
+		save();
+	}
+
 	static String invite() {
 		State s = new State();
 		s.url = state.url;
 		s.token = state.token;
 		s.key = state.key;
+		s.cloud = state.cloud;
 		s.events = null;
 		s.out = null;
 		return "INSTA1-" + Vault.b64(GSON.toJson(s).getBytes(StandardCharsets.UTF_8));
@@ -325,6 +343,7 @@ final class Insta {
 				.header("X-Time", time)
 				.header("X-Auth", HexFormat.of().formatHex(Vault.mac(s.token.getBytes(StandardCharsets.US_ASCII), text.getBytes(StandardCharsets.UTF_8))))
 				.method(method, body.length == 0 ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
+		if (s.cloud) b.header("X-Token", s.token);
 		if (owner != null) b.header("X-Owner", owner);
 		HttpResponse<java.io.InputStream> r = http.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
 		try (java.io.InputStream in = r.body()) {

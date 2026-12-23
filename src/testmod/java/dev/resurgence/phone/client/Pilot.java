@@ -59,6 +59,16 @@ public class Pilot implements ClientModInitializer {
 		}
 	}
 
+	private static Store.Group group() {
+		return Store.book.groups.values().iterator().next();
+	}
+
+	private static java.util.UUID byName(String name) {
+		for (var e : Store.book.contacts.entrySet()) if (e.getValue().name.equals(name)) return java.util.UUID.fromString(e.getKey());
+		for (Store.Group g : Store.book.groups.values()) for (var e : g.members.entrySet()) if (e.getValue().name.equals(name)) return java.util.UUID.fromString(e.getKey());
+		throw new IllegalArgumentException(name);
+	}
+
 	private static java.util.UUID friend() {
 		return java.util.UUID.fromString(Store.book.contacts.keySet().iterator().next());
 	}
@@ -219,6 +229,53 @@ public class Pilot implements ClientModInitializer {
 				say("code reachable=" + Link.reachable());
 			}
 			case "friend" -> Friends.paste(file(arg));
+			case "bridge" -> Store.settings.bridge = arg;
+			case "nodirect" -> Link.testNoDirect = arg.equals("on");
+			case "hold" -> PhoneClient.take();
+			case "away" -> PhoneClient.stow();
+			case "yes" -> Friends.accept(Store.book.asking.keySet().iterator().next());
+			case "group" -> {
+				String[] v = arg.split(" ");
+				java.util.List<java.util.UUID> who = new java.util.ArrayList<>();
+				for (String n : v[1].split(",")) who.add(byName(n));
+				Friends.gather(null, v[0], who);
+			}
+			case "gchat" -> PhoneUi.chat(group());
+			case "gmsg" -> PhoneUi.post(group(), arg, "");
+			case "gphoto" -> PhoneUi.post(group(), "", Store.album().stream().filter(n -> !Store.isVideo(n)).findFirst().orElseThrow());
+			case "gdial" -> CallClient.dial(group(), arg.equals("video"));
+			case "gout" -> Friends.takeOut(group(), byName(arg).toString());
+			case "gleave" -> Friends.leave(group());
+			case "ask" -> group().members.forEach((id, m) -> {
+				if (m.name.equals(arg)) Friends.ask(id, m);
+			});
+			case "film" -> {
+				PhoneUi.photo = Store.album().stream().filter(Store::isVideo).findFirst().orElseThrow();
+				PhoneUi.go(PhoneUi.App.FILM);
+			}
+			case "rec" -> {
+				if (arg.equals("on")) Video.start();
+				else Video.stop();
+			}
+			case "vstat" -> say(arg + " rec=" + Video.on() + " new=" + Video.shots + " repeated=" + Video.repeated + " film=" + Film.at + "/" + Film.total + " drawn=" + Film.shown + " playing=" + Film.playing + " broken=" + Film.broken
+					+ " held=" + PhoneView.held + " open=" + PhoneView.open() + " app=" + PhoneUi.app + " fps=" + mc.getFps() + " passes=" + Lens.passCount + " readMs=" + (Lens.readCount == 0 ? 0 : Lens.readNanos / Lens.readCount / 10000 / 100.0) + " album=" + Store.album().size() + " toast=" + PhoneUi.toast);
+			case "net" -> {
+				StringBuilder b = new StringBuilder(arg + " bridge=" + Bridge.ready() + " toast=" + PhoneUi.toast + " asking=");
+				Store.book.asking.values().forEach(m -> b.append(m.name + " "));
+				b.append("asked=");
+				Store.book.asked.values().forEach(m -> b.append(m.name + " "));
+				b.append("friends=");
+				Store.book.contacts.forEach((id, c) -> b.append(c.name + (Link.online(java.util.UUID.fromString(id)) ? Link.bridged(java.util.UUID.fromString(id)) ? "(bridge) " : "(direct) " : "(off) ")));
+				for (Store.Group g : Store.book.groups.values()) {
+					b.append("\n   group " + g.name + (g.over ? " OVER" : "") + " unread=" + g.unread + " calling=" + CallClient.ongoing(g.id).size() + " members=");
+					g.members.forEach((id, m) -> b.append(m.name + (Link.online(java.util.UUID.fromString(id)) ? Link.bridged(java.util.UUID.fromString(id)) ? "(bridge) " : "(direct) " : "(off) ")));
+					for (Store.Message m : g.messages) b.append("\n      " + (m.mine ? "me" : Store.nameOf(java.util.UUID.fromString(m.from))) + ": " + m.text + (m.photo.isEmpty() ? "" : "[photo]") + " status=" + m.status + (m.missing == null ? "" : " missing=" + m.missing.size()));
+				}
+				b.append("\n   call=" + CallClient.state + " " + CallClient.name + " with=");
+				CallClient.parties.values().forEach(p -> b.append(Store.nameOf(p.id) + (p.camera ? "+video " + p.film().w + "x" + p.film().h : "") + (p.muted ? "+muted" : "") + " "));
+				b.append("sent=" + CallClient.framesSent + " shown=" + CallClient.framesShown + " voice=" + heard + " Hz=" + (heard == 0 ? 0 : crossings * 50 / heard));
+				say(b.toString());
+			}
 			case "join-insta" -> say("insta " + Insta.join(file(arg)));
 			case "invite" -> write(arg, Insta.invite());
 			case "publish" -> say("publish " + Insta.publish(Store.photo(Store.album().getFirst()), arg));
@@ -358,7 +415,7 @@ public class Pilot implements ClientModInitializer {
 			case "unlink" -> Link.remove(friend());
 			case "relink" -> {
 				Store.Contact c = Store.contact(friend());
-				Link.add(Vault.unb64(c.key), c.places, true);
+				Link.add(Vault.unb64(c.key), c.places, true, true);
 			}
 			case "note" -> PhoneUi.note(new PhoneUi.Note("chess", GamesUi.color("chess"), "Marco_99", PhoneUi.tr("duel.offer", Games.name("chess")), PhoneUi.App.GAMES, null, "x"));
 			case "light" -> Store.settings.light = arg.equals("on");

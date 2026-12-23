@@ -43,6 +43,12 @@ public final class Store {
 		public List<String> secrets = new ArrayList<>();
 		/** Local port of the direct link; chosen the first time and then kept. */
 		public int port;
+		/** Another bridge instead of the one of the mod; empty for that one. */
+		public String bridge = "";
+		/** Somebody may have our code, so requests can come. */
+		public boolean codeGiven;
+		public boolean videoSound = true;
+		public int handHints;
 	}
 
 	public static final class Message {
@@ -51,6 +57,28 @@ public final class Store {
 		public long time;
 		/** 0 delivered, 1 waiting, 2 failed, 3 sending. */
 		public int status;
+		/** In a group: who wrote it, or who does not have it yet when it is ours. */
+		public String from;
+		public List<String> missing;
+	}
+
+	/** Somebody known only by the key: a request, or a member of a group. */
+	public static final class Member {
+		public String name = "", key = "";
+		public UUID game;
+		public long time;
+	}
+
+	public static final class Group {
+		public String id = "", name = "", owner = "";
+		/** The others, without this player. */
+		public Map<String, Member> members = new LinkedHashMap<>();
+		public List<Message> messages = new ArrayList<>();
+		public int unread;
+		/** Grows at every change made by the owner. */
+		public long version;
+		/** Closed by the owner, or we were taken out: it can only be read. */
+		public boolean over;
 	}
 
 	public static final class Contact {
@@ -59,11 +87,15 @@ public final class Store {
 		public UUID game;
 		public List<String> places = new ArrayList<>();
 		public int unread;
+		/** What the friend's phone can do: 0 before the groups, then 1. */
+		public int phone;
 		public List<Message> messages = new ArrayList<>();
 	}
 
 	public static final class CallEntry {
 		public String id = "", name = "";
+		/** Set for the call of a group; the id is empty then. */
+		public String group;
 		public boolean outgoing, missed, video;
 		public long time;
 		public int seconds;
@@ -73,6 +105,9 @@ public final class Store {
 		public Map<String, Contact> contacts = new LinkedHashMap<>();
 		public List<CallEntry> calls = new ArrayList<>();
 		public int missedCalls;
+		public Map<String, Group> groups = new LinkedHashMap<>();
+		/** Requests: ours without an answer, and those of others. */
+		public Map<String, Member> asked = new LinkedHashMap<>(), asking = new LinkedHashMap<>();
 	}
 
 	public static Settings settings = new Settings();
@@ -109,6 +144,29 @@ public final class Store {
 
 	public static Path photoDir() {
 		return root().resolve("photos");
+	}
+
+	static Path videoDir() {
+		return root().resolve("videos");
+	}
+
+	static boolean isVideo(String name) {
+		return name.endsWith(".avi");
+	}
+
+	private static Path file(String name) {
+		return (isVideo(name) ? videoDir() : photoDir()).resolve(name);
+	}
+
+	/** The cover of a video, or a photo. */
+	private static BufferedImage load(String name) throws IOException {
+		return isVideo(name) ? Film.cover(file(name)) : Pictures.fromJpeg(Files.readAllBytes(file(name)), 2048);
+	}
+
+	static void newVideo(String name, BufferedImage cover) {
+		THUMBS.put(name, cover);
+		album().remove(name);
+		album().addFirst(name);
 	}
 
 	static void loadSettings() {
@@ -168,10 +226,31 @@ public final class Store {
 		return book.contacts.get(id.toString());
 	}
 
-	public static void addMessage(Contact c, Message m) {
-		c.messages.add(m);
-		while (c.messages.size() > MAX_MESSAGES) c.messages.removeFirst();
+	public static void addMessage(List<Message> all, Message m) {
+		all.add(m);
+		while (all.size() > MAX_MESSAGES) all.removeFirst();
 		saveBook();
+	}
+
+	/** Name of a friend, or of somebody met in a group. */
+	static String nameOf(UUID id) {
+		Contact c = contact(id);
+		if (c != null) return c.name;
+		for (Group g : book.groups.values()) if (g.members.containsKey(id.toString())) return g.members.get(id.toString()).name;
+		return "?";
+	}
+
+	/** Minecraft account of a friend or of a member of a group; null when it is not known. */
+	static UUID gameOf(UUID id) {
+		Contact c = contact(id);
+		if (c != null) return c.game;
+		for (Group g : book.groups.values()) if (g.members.containsKey(id.toString())) return g.members.get(id.toString()).game;
+		return null;
+	}
+
+	/** True for the friends and for who shares a group with us. */
+	static boolean known(UUID id) {
+		return contact(id) != null || book.groups.values().stream().anyMatch(g -> !g.over && g.members.containsKey(id.toString()));
 	}
 
 	public static void addCall(CallEntry e) {
@@ -184,17 +263,18 @@ public final class Store {
 	// ---- photos ----
 
 	/** File names, newest first. Received pictures start with "in_" and stay out of the album until saved. */
+	/** Photos and videos have the time in the name. */
 	public static List<String> album() {
 		if (album == null) {
 			album = new ArrayList<>();
-			if (Files.isDirectory(photoDir())) {
-				try (var files = Files.list(photoDir())) {
-					files.map(p -> p.getFileName().toString()).filter(n -> n.endsWith(".jpg") && n.startsWith("echo_"))
-							.sorted(Comparator.reverseOrder()).forEach(album::add);
+			for (Path dir : List.of(photoDir(), videoDir())) if (Files.isDirectory(dir)) {
+				try (var files = Files.list(dir)) {
+					files.map(p -> p.getFileName().toString()).filter(n -> (n.endsWith(".jpg") || isVideo(n)) && n.startsWith("echo_")).forEach(album::add);
 				} catch (IOException e) {
 					ResurgencePhone.LOG.warn("Cannot list photos", e);
 				}
 			}
+			album.sort(Comparator.reverseOrder());
 		}
 		return album;
 	}
@@ -243,7 +323,7 @@ public final class Store {
 		}
 		IO.execute(() -> {
 			try {
-				BufferedImage img = Pictures.fromJpeg(Files.readAllBytes(photoDir().resolve(name)), 2048);
+				BufferedImage img = load(name);
 				Minecraft.getInstance().execute(() -> then.accept(img));
 			} catch (IOException e) {
 				Minecraft.getInstance().execute(missing);
@@ -257,7 +337,7 @@ public final class Store {
 		ON_DISK.remove(name);
 		IO.execute(() -> {
 			try {
-				Files.deleteIfExists(photoDir().resolve(name));
+				Files.deleteIfExists(file(name));
 			} catch (IOException e) {
 				ResurgencePhone.LOG.warn("Cannot delete photo", e);
 			}
@@ -272,7 +352,7 @@ public final class Store {
 		THUMBS.put(name, null);
 		IO.execute(() -> {
 			try {
-				BufferedImage img = Pictures.fromJpeg(Files.readAllBytes(photoDir().resolve(name)), 2048);
+				BufferedImage img = load(name);
 				Minecraft.getInstance().execute(() -> {
 					THUMBS.put(name, img);
 					PhoneUi.dirty();

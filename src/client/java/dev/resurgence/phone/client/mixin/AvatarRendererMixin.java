@@ -22,11 +22,15 @@ abstract class AvatarRendererMixin extends LivingEntityRenderer {
 
 	@Inject(method = "extractRenderState(Lnet/minecraft/world/entity/Avatar;Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;F)V", at = @At("TAIL"))
 	private void resurgence_phone$phone(Avatar avatar, AvatarRenderState state, float partial, CallbackInfo ci) {
-		if (PhoneView.selfie(avatar, state, partial) || !PhoneView.using(avatar.getUUID())) return;
-		boolean right = (avatar.getMainArm() == HumanoidArm.RIGHT) == avatar.getMainHandItem().isEmpty();
+		if (PhoneView.selfie(avatar, state, partial)) return;
+		int using = PhoneView.using(avatar.getUUID());
+		boolean shield = avatar.isUsingItem() && avatar.getUsedItemHand() == net.minecraft.world.InteractionHand.OFF_HAND;
+		if (using == 0 || using == 1 && shield) return;
+		boolean right = avatar.getMainArm() != HumanoidArm.RIGHT;
+		HumanoidModel.ArmPose pose = using == 1 ? HumanoidModel.ArmPose.ITEM : HumanoidModel.ArmPose.BLOCK;
 		this.itemModelResolver.updateForLiving(right ? state.rightHandItemState : state.leftHandItemState, PhoneView.model(),
 				right ? ItemDisplayContext.THIRD_PERSON_RIGHT_HAND : ItemDisplayContext.THIRD_PERSON_LEFT_HAND, avatar);
-		if (right) state.rightArmPose = HumanoidModel.ArmPose.BLOCK;
-		else state.leftArmPose = HumanoidModel.ArmPose.BLOCK;
+		if (right) state.rightArmPose = pose;
+		else state.leftArmPose = pose;
 	}
 }

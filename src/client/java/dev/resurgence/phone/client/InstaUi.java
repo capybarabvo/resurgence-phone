@@ -114,7 +114,11 @@ final class InstaUi {
 			ui.center(s, 80, y, 2, INK);
 			y += 9;
 		}
-		if (button(tr("insta.paste"), 80, 236, 120, PINK)) {
+		if (button(tr("insta.create"), 80, 214, 120, PINK)) {
+			Insta.create();
+			Minecraft.getInstance().keyboardHandler.setClipboard(Insta.invite());
+			toast(tr("insta.created"));
+		} else if (button(tr("insta.paste"), 80, 238, 120, accent())) {
 			if (Insta.join(Minecraft.getInstance().keyboardHandler.getClipboard())) toast(tr("insta.joined"));
 			else toast(tr("insta.bad_invite"));
 		}

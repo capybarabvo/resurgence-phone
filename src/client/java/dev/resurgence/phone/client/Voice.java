@@ -3,6 +3,7 @@ package dev.resurgence.phone.client;
 import dev.resurgence.phone.ResurgencePhone;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -15,8 +16,8 @@ import javax.sound.sampled.TargetDataLine;
 final class Voice {
 	private Voice() {}
 
-	private static final int RATE = 24_000, FRAME = RATE / 50; // 20 ms
-	private static final AudioFormat FORMAT = new AudioFormat(RATE, 16, 1, true, false);
+	static final int RATE = 24_000, FRAME = RATE / 50; // 20 ms
+	static final AudioFormat FORMAT = new AudioFormat(RATE, 16, 1, true, false);
 	private static final int[] STEP = new int[89];
 	private static final int[] INDEX = {-1, -1, -1, -1, 2, 4, 6, 8};
 
@@ -34,12 +35,29 @@ final class Voice {
 	static Consumer<short[]> testSpeaker;
 
 	private static volatile int session;
-	private static final ConcurrentSkipListMap<Integer, byte[]> INCOMING = new ConcurrentSkipListMap<>();
 
-	static void start(UUID peer) {
+	/** What came from one of the others and was not played yet. */
+	private static final class Queue {
+		final ConcurrentSkipListMap<Integer, byte[]> packets = new ConcurrentSkipListMap<>();
+		boolean running;
+
+		/** The next 20 ms, or null when there is nothing to hear. */
+		byte[] next() {
+			// start with a small reserve, drop what is too late
+			if (!running && packets.size() < 3) return null;
+			while (packets.size() > 12) packets.pollFirstEntry();
+			Map.Entry<Integer, byte[]> e = packets.pollFirstEntry();
+			running = e != null;
+			return running ? e.getValue() : null;
+		}
+	}
+
+	private static final Map<UUID, Queue> INCOMING = new ConcurrentHashMap<>();
+
+	static void start() {
 		int mine = ++session;
 		INCOMING.clear();
-		thread("Resurgence Phone microphone", () -> capture(peer, mine));
+		thread("Resurgence Phone microphone", () -> capture(mine));
 		thread("Resurgence Phone speaker", () -> play(mine));
 	}
 
@@ -47,8 +65,9 @@ final class Voice {
 		session++;
 	}
 
-	static void receive(int seq, byte[] data) {
-		if (data.length == FRAME / 2 + 3 && INCOMING.size() < 100) INCOMING.put(seq, data);
+	static void receive(UUID from, int seq, byte[] data) {
+		Queue q = INCOMING.computeIfAbsent(from, id -> new Queue());
+		if (data.length == FRAME / 2 + 3 && q.packets.size() < 100) q.packets.put(seq, data);
 	}
 
 	private static void thread(String name, Runnable r) {
@@ -57,7 +76,7 @@ final class Voice {
 		t.start();
 	}
 
-	private static void capture(UUID peer, int mine) {
+	private static void capture(int mine) {
 		int seq = 0, tail = 0;
 		TargetDataLine line = null;
 		try {
@@ -87,7 +106,10 @@ final class Voice {
 				long sum = 0;
 				for (short s : pcm) sum += (long) s * s;
 				tail = Math.sqrt(sum / (double) FRAME) > 180 ? 15 : tail - 1; // silence is not sent
-				if (tail > 0) Link.audio(peer, seq, encode(pcm));
+				if (tail > 0) {
+					byte[] packet = encode(pcm);
+					for (UUID to : CallClient.talking) Link.audio(to, seq, packet);
+				}
 				seq++;
 			}
 		} catch (InterruptedException e) {
@@ -109,23 +131,25 @@ final class Voice {
 				line.start();
 			}
 			byte[] raw = new byte[FRAME * 2];
-			boolean running = false;
+			int[] sum = new int[FRAME];
+			short[] pcm = new short[FRAME];
 			while (session == mine) {
-				// start with a small reserve, drop what is too late
-				if (!running && INCOMING.size() < 3) {
+				boolean any = false;
+				java.util.Arrays.fill(sum, 0);
+				for (Map.Entry<UUID, Queue> e : INCOMING.entrySet()) {
+					byte[] next = e.getValue().next();
+					if (next == null || !CallClient.talking.contains(e.getKey())) continue;
+					short[] one = decode(next);
+					for (int i = 0; i < FRAME; i++) sum[i] += one[i];
+					any = true;
+				}
+				if (!any) {
 					Thread.sleep(10);
 					continue;
 				}
-				running = true;
-				while (INCOMING.size() > 12) INCOMING.pollFirstEntry();
-				Map.Entry<Integer, byte[]> next = INCOMING.pollFirstEntry();
-				if (next == null) {
-					running = false;
-					continue;
-				}
-				short[] pcm = decode(next.getValue());
+				for (int i = 0; i < FRAME; i++) pcm[i] = (short) Math.clamp(sum[i], -32768, 32767);
 				if (testSpeaker != null) {
-					testSpeaker.accept(pcm);
+					testSpeaker.accept(pcm.clone());
 					Thread.sleep(18);
 					continue;
 				}

@@ -38,14 +38,16 @@ public final class PhoneView {
 	private static final float NEAR = 0.9F, HEIGHT = 1.06F, WIDTH = HEIGHT / 2;
 	private static final float EDGE = 0.02F, DEPTH = 0.045F, ROUND = 0.075F;
 
+	/** The phone is in the left hand and the game goes on. */
+	static boolean held;
 	/** The player put the phone away during a call. */
 	static boolean stowed;
-	private static float raise, show;
+	private static float raise, show, dip;
 	private static long lastFrame;
-	private static boolean usingSent;
+	private static int usingSent;
 	private static ItemStack model;
-	/** Minecraft accounts of the friends who have the phone in hand now. */
-	public static final Set<UUID> USING = new HashSet<>();
+	/** Minecraft accounts of the friends who have the phone in hand now, and of those who only hold it while they play. */
+	public static final Set<UUID> USING = new HashSet<>(), HOLDING = new HashSet<>();
 
 	static boolean open() {
 		return Minecraft.getInstance().screen instanceof PhoneScreen;
@@ -54,7 +56,7 @@ public final class PhoneView {
 	private static boolean wantsShow() {
 		LocalPlayer p = Minecraft.getInstance().player;
 		if (p == null) return false;
-		return open() || CallClient.active() && CallClient.state != CallClient.State.INCOMING && !stowed;
+		return open() || held || CallClient.active() && CallClient.state != CallClient.State.INCOMING && !stowed;
 	}
 
 	/** True when the phone is in view, so its screen and camera must be alive. */
@@ -71,9 +73,14 @@ public final class PhoneView {
 		return model;
 	}
 
-	/** 1 when the phone is held with the right arm, -1 with the left. */
+	/** True when the player can see the phone, raised or in the hand. */
+	static boolean out() {
+		return wantsShow();
+	}
+
+	/** 1 when the phone is held with the right arm, -1 with the left. It is never in the hand of the tools. */
 	static int side(Avatar holder) {
-		return (holder.getMainArm() == HumanoidArm.RIGHT) == holder.getMainHandItem().isEmpty() ? 1 : -1;
+		return holder.getMainArm() == HumanoidArm.RIGHT ? -1 : 1;
 	}
 
 	private static AvatarRenderState selfie;
@@ -109,18 +116,25 @@ public final class PhoneView {
 		arm.yScale = Mth.clamp(to.length() / 10, 0.6F, 3);
 	}
 
-	static boolean usingNow() {
-		LocalPlayer me = Minecraft.getInstance().player;
-		return me != null && using(me.getUUID());
+	/** 0 when the phone is away, 1 when it is in the hand during the game, 2 when it is in use. */
+	static int usingNow() {
+		return Minecraft.getInstance().player == null || !wantsShow() ? 0 : open() || CallClient.active() ? 2 : 1;
 	}
 
-	public static boolean using(UUID player) {
+	/** The same for every player around. */
+	public static int using(UUID player) {
 		LocalPlayer me = Minecraft.getInstance().player;
-		return me != null && me.getUUID().equals(player) ? open() || CallClient.active() && wantsShow() : USING.contains(player);
+		return me != null && me.getUUID().equals(player) ? usingNow() : HOLDING.contains(player) ? 1 : USING.contains(player) ? 2 : 0;
+	}
+
+	static void using(UUID player, int how) {
+		USING.remove(player);
+		HOLDING.remove(player);
+		if (how > 0) (how == 1 ? HOLDING : USING).add(player);
 	}
 
 	static void tick() {
-		boolean now = usingNow();
+		int now = usingNow();
 		if (now != usingSent) {
 			usingSent = now;
 			Friends.using(now);
@@ -128,8 +142,8 @@ public final class PhoneView {
 	}
 
 	static void reset() {
-		stowed = false;
-		raise = show = 0;
+		stowed = held = false;
+		raise = show = dip = 0;
 	}
 
 	static void frame() {
@@ -139,6 +153,9 @@ public final class PhoneView {
 		float k = 1 - (float) Math.exp(-dt * 14);
 		raise = approach(raise, open() ? 1 : 0, k);
 		show = approach(show, wantsShow() ? 1 : 0, k);
+		// a shield, or food in the left hand: the phone goes down while it is used
+		LocalPlayer p = Minecraft.getInstance().player;
+		dip = approach(dip, p != null && !open() && p.isUsingItem() && p.getUsedItemHand() == InteractionHand.OFF_HAND ? 1 : 0, k);
 	}
 
 	private static float approach(float v, float to, float k) {
@@ -157,10 +174,7 @@ public final class PhoneView {
 
 	/** Which hand shows the phone now, or null. */
 	private static InteractionHand hand() {
-		if (!visible()) return null;
-		// in the main hand when it is free, otherwise beside the tool
-		LocalPlayer p = Minecraft.getInstance().player;
-		return p.getMainHandItem().isEmpty() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+		return visible() && dip < 0.7F ? InteractionHand.OFF_HAND : null;
 	}
 
 	/** Called for each hand in first person. Returns true when the normal item must not be drawn. */
@@ -175,7 +189,7 @@ public final class PhoneView {
 		HumanoidArm arm = hand == InteractionHand.MAIN_HAND ? p.getMainArm() : p.getMainArm().getOpposite();
 		float side = arm == HumanoidArm.RIGHT ? 1 : -1;
 		float r = raise * raise * (3 - 2 * raise);
-		float drop = 1 - show;
+		float drop = Math.max(1 - show, dip);
 
 		pose.pushPose();
 		if (!p.isInvisible()) {
