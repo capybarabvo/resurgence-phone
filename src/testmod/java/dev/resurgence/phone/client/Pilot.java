@@ -393,7 +393,53 @@ public class Pilot implements ClientModInitializer {
 			}
 			case "phone" -> GamesUi.follow(Games.againstPhone(arg.split(" ")[0], Integer.parseInt(arg.split(" ")[1])).id);
 			case "score" -> say("record " + Games.score(arg.split(" ")[0], Integer.parseInt(arg.split(" ")[1])));
-			case "challenge" -> Games.challenge(friend(), arg.split(" ")[0], Boolean.parseBoolean(arg.split(" ")[1]));
+			case "challenge" -> {
+				String[] v = arg.split(" ");
+				Games.challenge(friend(), v[0], Boolean.parseBoolean(v[1]), v.length > 2 ? Integer.parseInt(v[2]) : 0, v.length > 3 ? Integer.parseInt(v[3]) : 0);
+			}
+			// presses, drags to or lets go over a square of the chess board
+			case "sq" -> {
+				boolean white = Games.find(GamesUi.match).first;
+				for (String v : arg.split(" ")) {
+					int col = v.charAt(1) - 'a', row = v.charAt(2) - '1';
+					PhoneUi.mouse(4 + 19 * ((white ? col : 7 - col) + 0.5), 65 + 19 * ((white ? 7 - row : row) + 0.5));
+					if (v.charAt(0) == '+') PhoneUi.press();
+					else if (v.charAt(0) == '-') PhoneUi.release();
+					PhoneUi.dirty();
+					wait = 3;
+					if (arg.indexOf(' ') > 0) {
+						queue.addFirst("sq " + arg.substring(arg.indexOf(' ') + 1));
+						return;
+					}
+				}
+			}
+			// known cards: bet, then player, dealer, player, dealer, ...
+			case "deal" -> {
+				java.util.List<Integer> l = new java.util.ArrayList<>();
+				for (String v : arg.split(" ")) l.add(Integer.parseInt(v));
+				for (int i = 0; i < 20; i++) l.add(10);
+				int bet = l.removeFirst();
+				GamesUi.jack.chips = 1000;
+				GamesUi.jack.begin(bet, l);
+				PhoneUi.dirty();
+			}
+			// a hole for a T-spin with two rows
+			case "spin" -> {
+				String[] rows = {"####......", "###...####", "####.#####"};
+				for (int y = 0; y < 3; y++) for (int x = 0; x < 10; x++) GamesUi.tetro.set(x, 17 + y, rows[y].charAt(x) == '#' ? 1 + x % 7 : 0);
+				GamesUi.tetro.spawn(2);
+			}
+			case "ores" -> {
+				for (int i = 0; i < 16; i++) GamesUi.merge.cells[i] = i + 2;
+				PhoneUi.dirty();
+			}
+			case "cancel" -> say("cancel " + GamesUi.cancel());
+			case "draw" -> Games.draw(Games.state.matches.getFirst());
+			case "clock" -> {
+				Games.Match m = Games.state.matches.getFirst();
+				if (!arg.isEmpty()) m.mine = Long.parseLong(arg);
+				say(m.stage + " end=" + m.end + " why=" + Games.reason(m) + " outcome=" + Games.outcome(m) + " mine=" + Games.left(m, true) + " theirs=" + Games.left(m, false) + " min=" + m.minutes + "+" + m.add + " rules=" + m.rules + " draw=" + m.draw + " turn=" + Games.myTurn(m) + " planned=" + m.planned.size() + " moves=" + Chess.notation(m.moves, "NBRQK") + " record=" + java.util.Arrays.toString(Games.record(m.with, m.game)));
+			}
 			case "duel-accept" -> Games.accept(Games.state.matches.getFirst());
 			case "duel-leave" -> Games.leave(Games.state.matches.getFirst());
 			case "move" -> {

@@ -35,9 +35,21 @@ final class Games {
 		boolean unsent;
 		int level;
 		long time;
+		/** 0 for the rules of the first version. */
+		int rules;
+		/** Minutes for each player, 0 without a clock, and seconds added after each move. */
+		int minutes, add;
+		/** Milliseconds left to me and to the other one, and when the present turn began (0: the clocks stand still). */
+		long mine, theirs, since;
+		/** Who has offered a draw: 0 nobody, 1 me, 2 the friend; and at which move I last did. */
+		int draw, drawAt = -9;
 		List<Integer> moves = new ArrayList<>();
 		transient Duel board;
 		transient long moved;
+		/** Chess moves decided before the friend has played. */
+		transient List<Integer> planned = new ArrayList<>();
+		private transient boolean answering;
+		private transient int men;
 	}
 
 	static final class State {
@@ -130,7 +142,7 @@ final class Games {
 
 	static Duel board(Match m) {
 		if (m.board == null) {
-			m.board = Duel.replay(m.game, m.moves);
+			m.board = Duel.replay(m.game, m.rules, m.moves);
 			if (m.board != null) m.moves = m.board.moves;
 		}
 		return m.board;
@@ -163,8 +175,43 @@ final class Games {
 	static int outcome(Match m) {
 		if (m.end.equals("left")) return -1;
 		if (m.end.equals("given")) return 1;
+		if (m.end.equals("agreed") || m.end.equals("aborted")) return 0;
+		// time over: a draw when the other one could never have given mate
+		if (m.end.equals("late")) return weak(m, !m.first) ? 0 : -1;
+		if (m.end.equals("claimed")) return weak(m, m.first) ? 0 : 1;
 		int r = board(m).result();
 		return r == Duel.DRAW || r == Duel.ONGOING ? 0 : r == (m.first ? 0 : 1) ? 1 : -1;
+	}
+
+	private static boolean weak(Match m, boolean white) {
+		return board(m) instanceof Chess c && c.weak(white);
+	}
+
+	/** Why the match is over, as the key of a text; empty when there is nothing to add. */
+	static String reason(Match m) {
+		return switch (m.end) {
+			case "left", "given", "agreed" -> m.end;
+			case "late", "claimed" -> outcome(m) == 0 ? "weak" : m.end;
+			case "" -> board(m) instanceof Chess c ? c.reason : "";
+			default -> "";
+		};
+	}
+
+	/** Milliseconds on a clock now. */
+	static long left(Match m, boolean me) {
+		long v = me ? m.mine : m.theirs;
+		if (m.stage == Stage.ACTIVE && m.since > 0 && me == myTurn(m)) v -= System.currentTimeMillis() - m.since;
+		return Math.max(0, v);
+	}
+
+	/** The friend's phone knows clocks, draws and the present rules. */
+	static boolean modern(UUID friend) {
+		Store.Contact c = Store.contact(friend);
+		return c != null && c.phone >= 2;
+	}
+
+	static boolean canAbort(Match m) {
+		return m.rules > 0 && friendly(m) && m.moves.size() < 2;
 	}
 
 	/** Matches that wait for me: challenges and moves to make. */
@@ -196,18 +243,29 @@ final class Games {
 		state.matches.removeIf(m -> !friendly(m) && m.game.equals(game));
 		Match m = create(UUID.randomUUID().toString(), game, "", RANDOM.nextBoolean(), Stage.ACTIVE);
 		m.level = level;
+		m.rules = 1;
 		save();
 		return m;
 	}
 
 	/** Challenges a contact; null when too many matches are open with them. */
-	static Match challenge(UUID friend, String game, Boolean first) {
+	static Match challenge(UUID friend, String game, Boolean first, int minutes, int add) {
 		String with = friend.toString();
 		if (state.matches.stream().filter(m -> m.with.equals(with) && m.stage == Stage.ASKED).count() >= MAX_OFFERS) return null;
 		Match m = create(UUID.randomUUID().toString(), game, with, first == null ? RANDOM.nextBoolean() : first, Stage.ASKED);
+		if (modern(friend)) {
+			m.rules = 1;
+			clock(m, minutes, add);
+		}
 		send(m);
 		save();
 		return m;
+	}
+
+	private static void clock(Match m, int minutes, int add) {
+		m.minutes = Math.clamp(minutes, 0, 180);
+		m.add = Math.clamp(add, 0, 60);
+		m.mine = m.theirs = m.minutes * 60_000L;
 	}
 
 	static void accept(Match m) {
@@ -223,7 +281,7 @@ final class Games {
 		switch (m.stage) {
 			case OFFERED -> end(m, "declined");
 			case ASKED -> end(m, "cancelled");
-			case ACTIVE -> end(m, "left");
+			case ACTIVE -> end(m, canAbort(m) ? "aborted" : "left");
 			case OVER -> {
 				return;
 			}
@@ -233,8 +291,17 @@ final class Games {
 	}
 
 	static boolean play(Match m, int move) {
-		if (!myTurn(m) || !board(m).play(move)) return false;
+		return play(m, move, false);
+	}
+
+	private static boolean play(Match m, int move, boolean planned) {
+		if (!myTurn(m)) return false;
+		long left = left(m, true);
+		if (m.since > 0 && left <= 0 || !board(m).play(move)) return false; // the clock has run out: the next tick ends the match
 		PhoneUi.notes.removeIf(n -> m.id.equals(n.ref()));
+		// a planned move costs a tenth of a second
+		if (m.since > 0) m.mine = Math.max(1, planned ? m.mine - 100 : left) + m.add * 1000L;
+		if (m.draw == 2) m.draw = 0;
 		moved(m);
 		if (friendly(m)) send(m);
 		save();
@@ -243,20 +310,105 @@ final class Games {
 
 	private static void moved(Match m) {
 		m.time = m.moved = System.currentTimeMillis();
-		CallClient.play(SoundEvents.WOOD_PLACE, 1.5F);
+		// each one's first move is free, then the clocks run
+		m.since = m.minutes > 0 && m.moves.size() >= 2 ? m.moved : 0;
+		boolean check = false, taken = false;
+		if (board(m) instanceof Chess c) {
+			check = c.checked();
+			taken = m.men > c.men();
+			m.men = c.men();
+		}
+		CallClient.play(check ? SoundEvents.NOTE_BLOCK_BIT.value() : taken ? SoundEvents.WOOD_BREAK : SoundEvents.WOOD_PLACE, 1.5F);
 		if (board(m).result() != Duel.ONGOING) end(m, "");
 		PhoneUi.dirty();
 	}
 
 	private static void end(Match m, String how) {
 		boolean played = m.stage == Stage.ACTIVE;
+		if (played) {
+			// the clocks stay as they are now
+			long mine = left(m, true), theirs = left(m, false);
+			m.mine = mine;
+			m.theirs = theirs;
+		}
 		m.stage = Stage.OVER;
 		m.end = how;
 		m.time = System.currentTimeMillis();
-		if (!played || how.equals("gone")) return;
+		if (played && m.since > 0) {
+			if (how.equals("late")) m.mine = 0;
+			else if (how.equals("claimed")) m.theirs = 0;
+		}
+		m.since = 0;
+		m.draw = 0;
+		m.planned.clear();
+		PhoneUi.dirty();
+		if (!played || how.equals("gone") || how.equals("aborted")) return;
 		int o = outcome(m);
 		state.record.computeIfAbsent(m.with + "/" + m.game, k -> new int[3])[o > 0 ? 0 : o < 0 ? 1 : 2]++;
 		CallClient.play(o > 0 ? SoundEvents.PLAYER_LEVELUP : SoundEvents.AMETHYST_BLOCK_HIT, o > 0 ? 1.4F : 0.6F);
+	}
+
+	/** Runs the clocks and plays the planned moves, also while another app is open. */
+	static void tick() {
+		for (Match m : List.copyOf(state.matches)) {
+			if (m.stage != Stage.ACTIVE) continue;
+			boolean turn = myTurn(m);
+			if (m.since > 0) {
+				long gone = System.currentTimeMillis() - m.since;
+				// the friend's own phone says when their time is over; it has a little longer, for a slow line
+				if (turn ? gone >= m.mine : gone >= m.theirs + (Link.online(friend(m)) ? 3_000 : 60_000)) {
+					end(m, turn ? "late" : "claimed");
+					send(m);
+					save();
+					Store.Contact c = Store.contact(friend(m));
+					if (c != null) tell(m, c, outcome(m) > 0 ? "duel.won" : outcome(m) < 0 ? "duel.lost" : "duel.drawn");
+					continue;
+				}
+				long left = turn ? m.mine - gone : m.theirs - gone;
+				if (GamesUi.watching(m) && (left < 10_000 || left / 1000 != (left + 50) / 1000)) PhoneUi.dirty();
+			}
+			if (turn && !m.planned.isEmpty() && System.currentTimeMillis() - m.moved > 120 && !play(m, m.planned.removeFirst(), true)) {
+				m.planned.clear(); // not possible any more, nor what was to follow
+				PhoneUi.dirty();
+			}
+		}
+	}
+
+	/** Offers a draw, or accepts the friend's. */
+	static void draw(Match m) {
+		if (m.stage != Stage.ACTIVE || m.rules == 0) return;
+		if (!friendly(m)) {
+			if (m.answering) return;
+			if (m.moves.size() - m.drawAt >= 6 && board(m) instanceof Chess c) {
+				m.drawAt = m.moves.size();
+				m.answering = true;
+				List<Integer> moves = List.copyOf(m.moves);
+				THINKER.execute(() -> {
+					boolean yes = ((Chess) Duel.replay(m.game, m.rules, moves)).wouldDraw(!m.first);
+					Minecraft.getInstance().execute(() -> {
+						m.answering = false;
+						if (yes && m.stage == Stage.ACTIVE) end(m, "agreed");
+						else PhoneUi.toast(PhoneUi.tr("draw.refused"));
+						save();
+					});
+				});
+			} else {
+				PhoneUi.toast(PhoneUi.tr("draw.refused"));
+			}
+			return;
+		}
+		if (m.draw == 2) {
+			end(m, "agreed");
+			send(m);
+		} else if (m.draw == 0 && m.moves.size() - m.drawAt >= 2 && Link.online(friend(m))) {
+			m.draw = 1;
+			m.drawAt = m.moves.size();
+			say(friend(m), m.id, "draw", m.game, false, m.moves.size(), List.of());
+			PhoneUi.toast(PhoneUi.tr("draw.sent"));
+		} else {
+			PhoneUi.toast(PhoneUi.tr(m.draw == 1 || Link.online(friend(m)) ? "draw.wait" : "offline"));
+		}
+		save();
 	}
 
 	/** Lets the phone answer in the match on the screen. */
@@ -268,7 +420,7 @@ final class Games {
 		THINKER.execute(() -> {
 			int move = -1;
 			try {
-				move = Duel.replay(m.game, moves).think(m.level, RANDOM);
+				move = Duel.replay(m.game, m.rules, moves).think(m.level, RANDOM);
 				Thread.sleep(Math.max(0, 550 - (System.currentTimeMillis() - from)));
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
@@ -295,6 +447,10 @@ final class Games {
 				case "declined" -> "decline";
 				case "cancelled" -> "cancel";
 				case "left" -> "resign";
+				case "agreed" -> "agree";
+				case "aborted" -> "abort";
+				case "late" -> "late";
+				case "claimed" -> "claim";
 				default -> "moves";
 			};
 		};
@@ -314,6 +470,13 @@ final class Games {
 		h.name = game;
 		h.flag = flag;
 		h.time = time;
+		Match m = find(id);
+		if (m != null) {
+			h.rules = m.rules;
+			h.minutes = m.minutes;
+			h.add = m.add;
+			h.left = (int) m.mine;
+		}
 		Friends.match(to, h, moves);
 	}
 
@@ -353,6 +516,8 @@ final class Games {
 					return;
 				}
 				m = create(h.id, h.name, from.toString(), h.flag, Stage.OFFERED);
+				m.rules = Math.clamp(h.rules, 0, 1);
+				if (m.rules > 0) clock(m, h.minutes, h.add);
 				tell(m, c, "duel.offer");
 			}
 		} else {
@@ -364,7 +529,7 @@ final class Games {
 					}
 				}
 				case "moves" -> {
-					if (!moves(m, c, theirs)) return;
+					if (!moves(m, c, theirs, h.left)) return;
 				}
 				case "decline" -> {
 					if (m.stage == Stage.ASKED) {
@@ -386,6 +551,49 @@ final class Games {
 						end(m, "given");
 						m.unsent = false;
 						tell(m, c, "duel.given");
+					}
+				}
+				case "draw" -> {
+					if (m.stage == Stage.ACTIVE && m.rules > 0 && h.time == m.moves.size()) {
+						if (m.draw == 1) { // both have offered it
+							end(m, "agreed");
+							send(m);
+						} else {
+							m.draw = 2;
+						}
+						tell(m, c, m.stage == Stage.OVER ? "duel.drawn" : "duel.draw");
+						save();
+					}
+					return;
+				}
+				case "agree" -> {
+					// only a draw that I have really offered, or that both agreed on
+					if (m.stage == Stage.ACTIVE && m.draw != 1) return;
+					if (m.stage == Stage.ACTIVE) {
+						end(m, "agreed");
+						m.unsent = false;
+						tell(m, c, "duel.drawn");
+					}
+				}
+				case "abort" -> {
+					if (m.end.equals("claimed") && h.time > m.moves.size()) annul(m); // they had played, but the line was down
+					else if (m.stage == Stage.ACTIVE && m.moves.size() < 2 || m.stage == Stage.ASKED) {
+						end(m, "aborted");
+						m.unsent = false;
+						tell(m, c, "duel.aborted");
+					}
+				}
+				case "late", "claim" -> {
+					if (m.minutes == 0) return;
+					if (h.text.equals("claim") && (m.end.equals("claimed") || m.stage == Stage.ACTIVE && !myTurn(m))) {
+						// the line was down and each waited for the other: nobody has lost
+						annul(m);
+						send(m);
+					} else if (m.stage == Stage.ACTIVE) {
+						// their time is over, or they saw mine run out
+						end(m, h.text.equals("late") ? "claimed" : "late");
+						m.unsent = false;
+						tell(m, c, outcome(m) > 0 ? "duel.won" : outcome(m) < 0 ? "duel.lost" : "duel.drawn");
 					}
 				}
 				case "gone" -> {
@@ -411,8 +619,14 @@ final class Games {
 		return offers >= MAX_OFFERS || running >= MAX_RUNNING;
 	}
 
+	private static void annul(Match m) {
+		int[] r = state.record.get(m.with + "/" + m.game);
+		if (m.end.equals("claimed") && r != null) r[outcome(m) > 0 ? 0 : 2]--;
+		end(m, "aborted");
+	}
+
 	/** The friend's list of moves; true when it is understood and can be confirmed. */
-	private static boolean moves(Match m, Store.Contact c, List<Integer> theirs) {
+	private static boolean moves(Match m, Store.Contact c, List<Integer> theirs, int left) {
 		if (m.stage == Stage.OFFERED) return false;
 		if (m.stage == Stage.ASKED) {
 			m.stage = Stage.ACTIVE;
@@ -421,8 +635,8 @@ final class Games {
 			if (theirs.isEmpty()) tell(m, c, "duel.accepted");
 		}
 		int mine = m.moves.size();
-		if (theirs.size() < mine || m.end.equals("left")) {
-			send(m); // they miss my last move
+		if (theirs.size() < mine || List.of("left", "late", "claimed", "agreed", "aborted").contains(m.end)) {
+			send(m); // they miss my last move, or how it ended
 			return false;
 		}
 		if (!theirs.subList(0, mine).equals(m.moves)) return false;
@@ -430,9 +644,16 @@ final class Games {
 		// only one move at a time can be new, only on their turn, and only a legal one
 		if (theirs.size() != mine + 1 || m.stage != Stage.ACTIVE || myTurn(m) || !board(m).play(theirs.getLast())) return false;
 		m.unsent = false;
+		if (m.since > 0) m.theirs = Math.clamp(left, 1, m.theirs + m.add * 1000L);
+		if (m.draw == 1) m.draw = 0; // whoever plays on does not want the draw
 		moved(m);
 		tell(m, c, m.stage == Stage.ACTIVE ? "duel.turn" : outcome(m) > 0 ? "duel.won" : outcome(m) < 0 ? "duel.lost" : "duel.drawn");
 		return true;
+	}
+
+	/** As everybody writes it: 10 min, or 15|10 with seconds for each move. */
+	static String speed(int minutes, int add) {
+		return minutes == 0 ? PhoneUi.tr("no_clock") : add == 0 ? minutes + " min" : minutes + "|" + add;
 	}
 
 	private static void tell(Match m, Store.Contact c, String key) {
@@ -440,7 +661,7 @@ final class Games {
 			PhoneUi.dirty();
 			return;
 		}
-		PhoneUi.note(new PhoneUi.Note(m.game, GamesUi.color(m.game), c.name, PhoneUi.tr(key, name(m.game)), PhoneUi.App.BOARD, null, m.id));
+		PhoneUi.note(new PhoneUi.Note(m.game, GamesUi.color(m.game), c.name, PhoneUi.tr(key, name(m.game) + (key.equals("duel.offer") && m.minutes > 0 ? " (" + speed(m.minutes, m.add) + ")" : "")), PhoneUi.App.BOARD, null, m.id));
 		CallClient.play(key.equals("duel.offer") ? SoundEvents.EXPERIENCE_ORB_PICKUP : SoundEvents.SCULK_CLICKING, 1.2F);
 	}
 }

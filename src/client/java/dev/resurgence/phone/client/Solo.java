@@ -26,6 +26,9 @@ final class Solo {
 		final int[][] field = new int[SIZE][SIZE];
 		final Piece[] tray = new Piece[3];
 		int score, combo, lastLines;
+		/** The last piece has left the field empty. */
+		boolean cleared;
+		private int idle;
 		boolean over;
 		private final Random random;
 
@@ -89,8 +92,16 @@ final class Solo {
 			List<Integer> lines = full(null, 0, 0);
 			for (int l : lines) for (int k = 0; k < SIZE; k++) if (l < 8) field[l][k] = 0; else field[k][l - 8] = 0;
 			lastLines = lines.size();
-			combo = lines.isEmpty() ? 0 : combo + 1;
+			// a combo goes on as long as a line is completed within three pieces
+			if (!lines.isEmpty()) {
+				combo++;
+				idle = 0;
+			} else if (++idle >= 3) {
+				combo = 0;
+			}
 			score += p.cells.size() + 10 * lines.size() * (lines.size() + 1) / 2 * Math.max(1, combo);
+			cleared = !lines.isEmpty() && Arrays.stream(field).allMatch(row -> Arrays.stream(row).allMatch(v -> v == 0));
+			if (cleared) score += 300;
 			if (tray[0] == null && tray[1] == null && tray[2] == null) deal();
 			over = !canPlay();
 			return true;
@@ -107,8 +118,6 @@ final class Solo {
 		boolean over;
 		private final Deque<int[]> turns = new ArrayDeque<>();
 		private final Random random;
-		/** One apple in ten is golden and counts three. */
-		boolean golden;
 
 		Snake(Random random) {
 			this.random = random;
@@ -121,7 +130,6 @@ final class Solo {
 			for (int x = 0; x < W; x++) for (int y = 0; y < H; y++) if (!on(x, y)) free.add(new int[] {x, y});
 			if (free.isEmpty()) over = true;
 			else food = free.get(random.nextInt(free.size()));
-			golden = random.nextInt(10) == 0;
 		}
 
 		boolean on(int x, int y) {
@@ -135,9 +143,9 @@ final class Solo {
 			if (turns.size() < 2 && (last[0] != x || last[1] != y) && (last[0] != -x || last[1] != -y)) turns.add(new int[] {x, y});
 		}
 
-		/** Milliseconds between two steps; shorter as the snake grows. */
+		/** Milliseconds between two steps, the same for the whole game. */
 		int pace() {
-			return Math.max(70, 165 - (body.size() - 4) * 2);
+			return 125;
 		}
 
 		void step() {
@@ -157,7 +165,7 @@ final class Solo {
 			}
 			body.addFirst(new int[] {x, y});
 			if (eats) {
-				score += golden ? 3 : 1;
+				score++;
 				feed();
 			}
 		}
@@ -165,13 +173,31 @@ final class Solo {
 
 	// ---- falling pieces ----
 
+	/** The rules of the modern game: seven piece bag, rotation with the official wall kicks, half a second before a piece locks. */
 	static final class Tetro {
 		static final int W = 10, H = 20;
+		private static final int HIDDEN = 20, LOCK = 500, MOVES = 15;
 		/** Four rotations of each piece as cells in a 4x4 box, in the order I O T S Z J L. */
 		private static final int[][] BASE = {{0, 1, 1, 1, 2, 1, 3, 1}, {1, 0, 2, 0, 1, 1, 2, 1}, {1, 0, 0, 1, 1, 1, 2, 1}, {1, 0, 2, 0, 0, 1, 1, 1}, {0, 0, 1, 0, 1, 1, 2, 1}, {0, 0, 0, 1, 1, 1, 2, 1}, {2, 0, 0, 1, 1, 1, 2, 1}};
-		final int[][] field = new int[H][W];
+		/** Wall kicks from each direction clockwise to the next: x to the right, y upwards. The way back is the opposite. */
+		private static final int[][][] KICKS = {
+				{{0, 0}, {-1, 0}, {-1, 1}, {0, -2}, {-1, -2}}, {{0, 0}, {1, 0}, {1, -1}, {0, 2}, {1, 2}},
+				{{0, 0}, {1, 0}, {1, 1}, {0, -2}, {1, -2}}, {{0, 0}, {-1, 0}, {-1, -1}, {0, 2}, {-1, 2}}};
+		private static final int[][][] KICKS_I = {
+				{{0, 0}, {-2, 0}, {1, 0}, {-2, -1}, {1, 2}}, {{0, 0}, {-1, 0}, {2, 0}, {-1, 2}, {2, -1}},
+				{{0, 0}, {2, 0}, {-1, 0}, {2, 1}, {-1, -2}}, {{0, 0}, {1, 0}, {-2, 0}, {1, -2}, {-2, 1}}};
+		/** With twenty rows above the ones that are seen. */
+		private final int[][] field = new int[HIDDEN + H][W];
 		int kind, turn, x, y, held = -1, score, lines;
+		/** Completed rows in a row, -1 without; and whether the last ones were a four or a T-spin. */
+		int combo = -1;
+		boolean chain;
+		/** What the last piece did: single, double, triple, four, spin, spin1, spin2, spin3, mini, clear; and its points. */
+		String feat = "";
+		int gained;
 		boolean over, swapped;
+		private double fall, lock;
+		private int resets, lowest, kick = -1;
 		private final List<Integer> bag = new ArrayList<>();
 		private final Random random;
 
@@ -180,13 +206,28 @@ final class Solo {
 			spawn(draw());
 		}
 
-		private int draw() {
-			while (bag.size() < 5) {
+		/** What is in a cell; rows above the field are negative. */
+		int at(int cx, int cy) {
+			return field[cy + HIDDEN][cx];
+		}
+
+		void set(int cx, int cy, int v) {
+			field[cy + HIDDEN][cx] = v;
+		}
+
+		private void refill() {
+			while (bag.size() < 7) {
 				List<Integer> next = new ArrayList<>(List.of(0, 1, 2, 3, 4, 5, 6));
 				Collections.shuffle(next, random);
 				bag.addAll(next);
 			}
-			return bag.removeFirst();
+		}
+
+		private int draw() {
+			refill();
+			int k = bag.removeFirst();
+			refill();
+			return k;
 		}
 
 		int next(int i) {
@@ -209,63 +250,110 @@ final class Solo {
 			return out;
 		}
 
-		private void spawn(int k) {
+		/** Appears just above the field and comes down one row at once. */
+		void spawn(int k) {
 			kind = k;
 			turn = 0;
 			x = 3;
-			y = k == 0 ? -1 : 0;
-			if (!free(x, y, turn)) over = true;
-			while (bag.size() < 5) {
-				List<Integer> more = new ArrayList<>(List.of(0, 1, 2, 3, 4, 5, 6));
-				Collections.shuffle(more, random);
-				bag.addAll(more);
+			y = -2;
+			fall = lock = resets = 0;
+			kick = -1;
+			if (!free(x, y, turn)) {
+				over = true;
+				return;
 			}
+			if (free(x, y + 1, turn)) y++;
+			lowest = y;
 		}
 
 		boolean free(int px, int py, int t) {
 			for (int[] c : cells(kind, t)) {
 				int cx = px + c[0], cy = py + c[1];
-				if (cx < 0 || cx >= W || cy >= H || cy >= 0 && field[cy][cx] != 0) return false;
+				if (cx < 0 || cx >= W || cy >= H || cy < -HIDDEN || at(cx, cy) != 0) return false;
 			}
 			return true;
+		}
+
+		private boolean lying() {
+			return !free(x, y + 1, turn);
+		}
+
+		/** A piece that is moved on the ground gets its half second again, up to fifteen times. */
+		private void touched() {
+			if (lock > 0 && resets < MOVES) {
+				lock = 0;
+				resets++;
+			}
 		}
 
 		boolean move(int d) {
 			if (over || !free(x + d, y, turn)) return false;
 			x += d;
+			kick = -1;
+			touched();
 			return true;
 		}
 
-		boolean rotate() {
-			if (over) return false;
-			int t = turn + 1 & 3;
-			for (int[] kick : new int[][] {{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {-1, -1}, {1, -1}, {-2, 0}, {2, 0}}) {
-				if (free(x + kick[0], y + kick[1], t)) {
-					x += kick[0];
-					y += kick[1];
-					turn = t;
-					return true;
-				}
+		/** 1 clockwise, -1 the other way. */
+		boolean rotate(int way) {
+			if (over || kind == 1) return false;
+			int to = turn + way & 3;
+			int[][] kicks = (kind == 0 ? KICKS_I : KICKS)[way > 0 ? turn : to];
+			for (int i = 0; i < 5; i++) {
+				int dx = kicks[i][0] * way, dy = -kicks[i][1] * way;
+				if (!free(x + dx, y + dy, to)) continue;
+				x += dx;
+				y += dy;
+				turn = to;
+				kick = i;
+				touched();
+				return true;
 			}
 			return false;
 		}
 
-		/** One row down; returns the completed rows when the piece settles, -1 while it falls. */
-		int down() {
-			if (over) return 0;
-			if (free(x, y + 1, turn)) {
-				y++;
-				return -1;
+		private void fallen() {
+			y++;
+			kick = -1;
+			if (y > lowest) {
+				lowest = y;
+				resets = 0;
+				lock = 0;
 			}
-			return settle();
 		}
 
-		int drop() {
-			if (over) return 0;
+		/** Lets time pass; true when the piece has settled. */
+		boolean pass(double ms) {
+			if (over) return false;
+			fall += ms;
+			while (fall >= pace() && !lying()) {
+				fall -= pace();
+				fallen();
+			}
+			if (!lying()) return false;
+			fall = 0;
+			lock += ms;
+			if (lock < LOCK && !(resets >= MOVES && lock > 0)) return false;
+			settle();
+			return true;
+		}
+
+		/** One row down by hand, a point each; on the ground it only waits. */
+		boolean soft() {
+			if (over || lying()) return false;
+			fallen();
+			fall = 0;
+			score++;
+			return true;
+		}
+
+		void drop() {
+			if (over) return;
 			int to = ghost();
+			if (to > y) kick = -1;
 			score += (to - y) * 2;
 			y = to;
-			return settle();
+			settle();
 		}
 
 		int ghost() {
@@ -286,20 +374,36 @@ final class Solo {
 			return 1 + lines / 10;
 		}
 
-		int pace() {
-			return Math.max(60, (int) (850 * Math.pow(0.82, level() - 1)));
+		/** Milliseconds for each row, by the official formula. */
+		double pace() {
+			int l = Math.min(level(), 20) - 1;
+			return 1000 * Math.pow(0.8 - l * 0.007, l);
 		}
 
-		private int settle() {
+		private boolean solid(int cx, int cy) {
+			return cx < 0 || cx >= W || cy >= H || cy >= -HIDDEN && at(cx, cy) != 0;
+		}
+
+		/** 0 none, 1 mini, 2 full: a T turned into a place with three of its four corners taken. */
+		private int spin() {
+			if (kind != 2 || kick < 0) return 0;
+			boolean[] c = {solid(x, y), solid(x + 2, y), solid(x + 2, y + 2), solid(x, y + 2)};
+			int all = 0;
+			for (boolean b : c) if (b) all++;
+			if (all < 3) return 0;
+			// the two corners beside the point of the T
+			return c[turn] && c[turn + 1 & 3] || kick == 4 ? 2 : 1;
+		}
+
+		private void settle() {
+			int spin = spin(), level = level();
+			boolean seen = false;
 			for (int[] c : cells(kind, turn)) {
-				if (y + c[1] < 0) {
-					over = true;
-					return 0;
-				}
-				field[y + c[1]][x + c[0]] = kind + 1;
+				set(x + c[0], y + c[1], kind + 1);
+				seen |= y + c[1] >= 0;
 			}
 			int full = 0;
-			for (int r = H - 1; r >= 0; r--) {
+			for (int r = field.length - 1; r >= 0; r--) {
 				if (Arrays.stream(field[r]).allMatch(v -> v != 0)) {
 					for (int k = r; k > 0; k--) field[k] = field[k - 1];
 					field[0] = new int[W];
@@ -307,18 +411,35 @@ final class Solo {
 					r++;
 				}
 			}
-			score += new int[] {0, 100, 300, 500, 800}[full] * level();
+			feat = spin == 2 ? full == 0 ? "spin" : "spin" + full : spin == 1 ? "mini" : full == 0 ? "" : new String[] {"", "single", "double", "triple", "four"}[full];
+			double points = spin == 2 ? new int[] {400, 800, 1200, 1600}[full] : spin == 1 ? new int[] {100, 200, 400, 400}[full] : new int[] {0, 100, 300, 500, 800}[full];
+			if (full > 0) {
+				boolean hard = spin > 0 || full == 4;
+				if (hard && chain) points *= 1.5;
+				combo++;
+				points += 50 * combo;
+				if (Arrays.stream(field).allMatch(row -> Arrays.stream(row).allMatch(v -> v == 0))) {
+					points += hard && chain && full == 4 ? 3200 : new int[] {0, 800, 1200, 1800, 2000}[full];
+					feat = "clear";
+				}
+				chain = hard;
+			} else {
+				combo = -1;
+			}
+			gained = (int) (points * level);
+			score += gained;
 			lines += full;
 			swapped = false;
-			spawn(draw());
-			return full;
+			if (!seen) over = true; // all of it above the field
+			else spawn(draw());
 		}
 	}
 
 	// ---- merging ores on a 4x4 field ----
 
 	static final class Merge {
-		static final int SIZE = 4, TOP = 12;
+		/** The richest tile that sixteen cells allow. */
+		static final int SIZE = 4, TOP = 17;
 		/** 0 empty, then the ores from the poorest to the richest. */
 		final int[] cells = new int[SIZE * SIZE];
 		/** The last move for the animation: from, to, ore. */
@@ -420,7 +541,7 @@ final class Solo {
 		}
 
 		double pace() {
-			return Math.min(84, 58 + score * 0.6);
+			return 64; // always the same: only the gaps make it hard
 		}
 
 		void step(double dt) {
@@ -643,15 +764,28 @@ final class Solo {
 
 	// ---- black jack; only play chips ----
 
+	/** The rules of the casinos: six decks, the bank stands on 17, blackjack pays 3 to 2, pairs can be split, insurance against an ace. */
 	static final class Jack {
-		static final int START = 1000;
+		static final int START = 1000, DECKS = 6, HANDS = 4;
+
+		/** The cards of the player; more than one after a split. */
+		static final class Hand {
+			final List<Integer> cards = new ArrayList<>();
+			int bet;
+			/** Two aces that were split: one card each and no more. */
+			boolean aces, closed;
+			/** win, lose, push, natural, bust; empty while the game goes on. */
+			String outcome = "";
+		}
+
 		/** Card: rank 1-13 plus suit * 13. */
-		final List<Integer> mine = new ArrayList<>(), dealer = new ArrayList<>();
-		private List<Integer> deck = new ArrayList<>();
-		int chips, bet, won;
+		final List<Hand> hands = new ArrayList<>();
+		final List<Integer> dealer = new ArrayList<>();
+		private List<Integer> shoe = new ArrayList<>();
+		int chips, won, at, insurance;
 		boolean playing;
-		/** Key of the last outcome: win, lose, push, natural, bust; empty before the first hand. */
-		String outcome = "";
+		/** Waiting for a yes or a no to the insurance. */
+		boolean asking;
 		private final Random random;
 
 		Jack(int chips, Random random) {
@@ -667,76 +801,153 @@ final class Solo {
 			return (card - 1) / 13;
 		}
 
+		static int worth(int card) {
+			return Math.min(10, rank(card));
+		}
+
 		static int total(List<Integer> hand) {
 			int sum = 0;
 			boolean ace = false;
 			for (int c : hand) {
-				sum += Math.min(10, rank(c));
+				sum += worth(c);
 				ace |= rank(c) == 1;
 			}
 			return ace && sum <= 11 ? sum + 10 : sum;
 		}
 
-		void deal(int amount) {
-			if (playing || amount < 1 || amount > chips) return;
-			List<Integer> d = new ArrayList<>();
-			for (int i = 1; i <= 52; i++) d.add(i);
-			Collections.shuffle(d, random);
-			begin(amount, d);
+		private static boolean natural(List<Integer> hand) {
+			return hand.size() == 2 && total(hand) == 21;
 		}
 
-		/** Starts with a known deck; the first cards go to player, dealer, player, dealer. */
+		Hand hand() {
+			return hands.get(Math.min(at, hands.size() - 1));
+		}
+
+		int bets() {
+			return hands.stream().mapToInt(h -> h.bet).sum();
+		}
+
+		void deal(int amount) {
+			if (playing || amount < 1 || amount > chips) return;
+			// shuffled again when a quarter of the shoe is left
+			if (shoe.size() < DECKS * 52 / 4) {
+				shoe = new ArrayList<>();
+				for (int d = 0; d < DECKS; d++) for (int i = 1; i <= 52; i++) shoe.add(i);
+				Collections.shuffle(shoe, random);
+			}
+			begin(amount, shoe);
+		}
+
+		/** Starts with known cards; the first go to player, dealer, player, dealer. The second of the dealer is hidden. */
 		void begin(int amount, List<Integer> cards) {
-			deck = new ArrayList<>(cards);
-			mine.clear();
+			shoe = cards;
+			hands.clear();
 			dealer.clear();
-			bet = amount;
+			Hand h = new Hand();
+			h.bet = amount;
+			hands.add(h);
 			chips -= amount;
-			won = 0;
-			outcome = "";
+			won = at = insurance = 0;
 			playing = true;
 			for (int i = 0; i < 2; i++) {
-				mine.add(deck.removeFirst());
-				dealer.add(deck.removeFirst());
+				h.cards.add(shoe.removeFirst());
+				dealer.add(shoe.removeFirst());
 			}
-			boolean natural = total(mine) == 21, theirs = total(dealer) == 21;
-			if (natural && theirs) finish("push", bet);
-			else if (natural) finish("natural", bet + bet * 3 / 2);
-			else if (theirs) finish("lose", 0);
+			asking = rank(dealer.getFirst()) == 1 && chips >= (amount + 1) / 2;
+			if (!asking) look();
+		}
+
+		/** Half the bet that the bank has a blackjack; pays 2 to 1. */
+		void insure(boolean yes) {
+			if (!asking) return;
+			asking = false;
+			if (yes) {
+				insurance = hand().bet / 2;
+				chips -= insurance;
+			}
+			look();
+		}
+
+		/** With an ace or a ten the bank looks at its hidden card before anybody plays. */
+		private void look() {
+			if (natural(dealer) || natural(hand().cards)) finish();
+		}
+
+		boolean canHit() {
+			return playing && !asking;
 		}
 
 		void hit() {
-			if (!playing) return;
-			mine.add(deck.removeFirst());
-			if (total(mine) > 21) finish("bust", 0);
-			else if (total(mine) == 21) stand();
+			if (!canHit()) return;
+			hand().cards.add(shoe.removeFirst());
+			if (total(hand().cards) >= 21) next();
 		}
 
 		boolean canDouble() {
-			return playing && mine.size() == 2 && chips >= bet;
+			return canHit() && hand().cards.size() == 2 && chips >= hand().bet;
 		}
 
 		void twice() {
 			if (!canDouble()) return;
-			chips -= bet;
-			bet *= 2;
-			mine.add(deck.removeFirst());
-			if (total(mine) > 21) finish("bust", 0);
-			else stand();
+			chips -= hand().bet;
+			hand().bet *= 2;
+			hand().cards.add(shoe.removeFirst());
+			next();
+		}
+
+		boolean canSplit() {
+			List<Integer> c = playing ? hand().cards : List.of();
+			return canHit() && c.size() == 2 && worth(c.get(0)) == worth(c.get(1)) && hands.size() < HANDS && chips >= hand().bet && !hand().aces;
+		}
+
+		void split() {
+			if (!canSplit()) return;
+			Hand a = hand(), b = new Hand();
+			chips -= a.bet;
+			b.bet = a.bet;
+			b.cards.add(a.cards.removeLast());
+			hands.add(at + 1, b);
+			a.aces = b.aces = rank(b.cards.getFirst()) == 1;
+			a.cards.add(shoe.removeFirst());
+			b.cards.add(shoe.removeFirst());
+			if (a.aces) {
+				a.closed = b.closed = true;
+				next();
+			} else if (total(a.cards) == 21) {
+				next();
+			}
 		}
 
 		void stand() {
-			if (!playing) return;
-			while (total(dealer) < 17) dealer.add(deck.removeFirst());
-			int a = total(mine), b = total(dealer);
-			if (b > 21 || a > b) finish("win", bet * 2);
-			else if (a == b) finish("push", bet);
-			else finish("lose", 0);
+			if (canHit()) next();
 		}
 
-		private void finish(String how, int back) {
-			outcome = how;
-			won = back - bet;
+		/** To the next hand that can still play; after the last one it is the turn of the bank. */
+		private void next() {
+			hand().closed = true;
+			while (at < hands.size() && (hands.get(at).closed || total(hands.get(at).cards) >= 21)) at++;
+			if (at < hands.size()) return;
+			if (hands.stream().anyMatch(h -> total(h.cards) <= 21)) while (total(dealer) < 17) dealer.add(shoe.removeFirst());
+			finish();
+		}
+
+		private void finish() {
+			int back = 0, spent = insurance, bank = total(dealer);
+			boolean theirs = natural(dealer);
+			for (Hand h : hands) {
+				int mine = total(h.cards);
+				boolean own = hands.size() == 1 && natural(h.cards);
+				h.outcome = mine > 21 ? "bust" : own && theirs ? "push" : own ? "natural" : theirs ? "lose" : bank > 21 || mine > bank ? "win" : mine == bank ? "push" : "lose";
+				back += switch (h.outcome) {
+					case "win" -> h.bet * 2;
+					case "natural" -> h.bet + h.bet * 3 / 2;
+					case "push" -> h.bet;
+					default -> 0;
+				};
+				spent += h.bet;
+			}
+			if (theirs) back += insurance * 3;
+			won = back - spent;
 			chips += back;
 			playing = false;
 		}

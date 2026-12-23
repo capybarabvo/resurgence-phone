@@ -83,7 +83,7 @@ public final class PhoneScreen extends Screen {
 		if (event.button() != held) return true;
 		boolean tap = !turning && held == GLFW.GLFW_MOUSE_BUTTON_RIGHT;
 		letGo();
-		if (tap && !PhoneUi.back()) away();
+		if (tap && !GamesUi.cancel() && !PhoneUi.back()) away();
 		return true;
 	}
 
@@ -101,6 +101,7 @@ public final class PhoneScreen extends Screen {
 	@Override
 	public void removed() {
 		letGo();
+		PhoneUi.ui.down = false;
 		PhoneUi.mouse(-50, -50);
 	}
 

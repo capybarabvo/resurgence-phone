@@ -38,6 +38,8 @@ final class Ui {
 	private List<Quad> building = new ArrayList<>();
 	double mouseX = -1, mouseY = -1;
 	boolean click, release;
+	/** The mouse button is held down. */
+	boolean down;
 	double wheel;
 
 	void begin() {

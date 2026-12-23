@@ -10,17 +10,18 @@ abstract class Duel {
 
 	final List<Integer> moves = new ArrayList<>();
 
-	static Duel create(String game) {
+	/** Rules 0 are those of the first version, still played with a phone that has not been updated. */
+	static Duel create(String game, int rules) {
 		return switch (game) {
-			case "chess" -> new Chess();
+			case "chess" -> new Chess(rules > 0);
 			case "four" -> new Four();
 			default -> new Tris();
 		};
 	}
 
 	/** Replays a whole match; null when one of the moves is not allowed. */
-	static Duel replay(String game, List<Integer> moves) {
-		Duel d = create(game);
+	static Duel replay(String game, int rules, List<Integer> moves) {
+		Duel d = create(game, rules);
 		for (Integer m : moves) if (m == null || !d.play(m)) return null;
 		return d;
 	}

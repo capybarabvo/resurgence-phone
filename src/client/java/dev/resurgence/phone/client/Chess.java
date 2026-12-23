@@ -22,7 +22,16 @@ final class Chess extends Duel {
 	private boolean white = true;
 	private Map<String, Integer> seen = new HashMap<>();
 	private int result = ONGOING;
+	/** Why the game is over: mate, stalemate, repetition, fifty, material; empty while it goes on. */
+	String reason = "";
+	/** The draws of the great chess sites; false for a match with a phone that still has the first version of the rules. */
+	private boolean modern = true;
 	private List<Integer> legal;
+
+	Chess(boolean modern) {
+		this();
+		this.modern = modern;
+	}
 
 	Chess() {
 		for (int i = 0; i < 8; i++) {
@@ -47,8 +56,16 @@ final class Chess extends Duel {
 		white = p[1].equals("w");
 		castling = (p[2].contains("K") ? 1 : 0) | (p[2].contains("Q") ? 2 : 0) | (p[2].contains("k") ? 4 : 0) | (p[2].contains("q") ? 8 : 0);
 		passing = p[3].equals("-") ? -1 : p[3].charAt(0) - 'a' + (p[3].charAt(1) - '1') * 8;
+		if (p.length > 4) quiet = Integer.parseInt(p[4]);
 		legal = generate();
 		settle();
+	}
+
+	/** How many pieces are on the board. */
+	int men() {
+		int n = 0;
+		for (int p : board) if (p != 0) n++;
+		return n;
 	}
 
 	@Override
@@ -75,12 +92,27 @@ final class Chess extends Duel {
 	}
 
 	private void settle() {
-		if (legal.isEmpty()) result = checked() ? white ? SECOND : FIRST : DRAW;
-		else if (quiet >= 100 || seen.getOrDefault(key(), 0) >= 3 || bare()) result = DRAW;
+		reason = legal.isEmpty() ? checked() ? "mate" : "stalemate" : bare() ? "material" : seen.getOrDefault(key(), 0) >= 3 ? "repetition" : quiet >= 100 ? "fifty" : "";
+		if (reason.equals("mate")) result = white ? SECOND : FIRST;
+		else if (!reason.isEmpty()) result = DRAW;
+	}
+
+	/** This side cannot give mate by itself: a lone king, one minor piece, or two knights against a lone king. */
+	boolean weak(boolean ofWhite) {
+		int knights = 0, bishops = 0, others = 0;
+		for (int p : board) {
+			int mine = ofWhite ? p : -p;
+			if (mine == PAWN || mine == ROOK || mine == QUEEN) return false;
+			if (mine == KNIGHT) knights++;
+			if (mine == BISHOP) bishops++;
+			if (mine < 0 && mine != -KING) others++;
+		}
+		return knights + bishops <= 1 || bishops == 0 && knights == 2 && others == 0;
 	}
 
 	/** Neither side has enough pieces to win. */
 	private boolean bare() {
+		if (modern && weak(true) && weak(false)) return true;
 		int minor = 0, shade = -1;
 		boolean oneShade = true, knights = false;
 		for (int i = 0; i < 64; i++) {
@@ -244,7 +276,108 @@ final class Chess extends Duel {
 		return n;
 	}
 
+	// ---- for the player ----
+
+	/** The king may castle with the rook on this square: the move, or -1. */
+	int castleWith(int from, int rook) {
+		if (Math.abs(board[from]) != KING || from >> 3 != rook >> 3 || board[rook] != Integer.signum(board[from]) * ROOK) return -1;
+		int move = from | from + (rook > from ? 2 : -2) << 6;
+		return legal.contains(move) ? move : -1;
+	}
+
+	/** The pieces after moves that are only planned, whatever the friend plays. */
+	int[] planned(List<Integer> plan) {
+		int[] b = board.clone();
+		for (int m : plan) {
+			int from = m & 63, to = m >> 6 & 63, p = b[from], s = Integer.signum(p);
+			b[to] = m >> 12 > 0 ? (m >> 12) * s : p;
+			b[from] = 0;
+			if (Math.abs(p) == KING && Math.abs(to - from) == 2) {
+				int rook = to > from ? to + 1 : to - 2;
+				if (rook >= 0 && rook < 64 && b[rook] == s * ROOK) {
+					b[to > from ? to - 1 : to + 1] = b[rook];
+					b[rook] = 0;
+				}
+			}
+		}
+		return b;
+	}
+
+	/** Where a piece could go on an empty board: what is in the way now may be gone when the move is played. */
+	List<Integer> reach(int[] b, int sq) {
+		List<Integer> out = new ArrayList<>();
+		int p = Math.abs(b[sq]), s = Integer.signum(b[sq]), x = sq & 7, y = sq >> 3;
+		for (int to = 0; to < 64; to++) {
+			int dx = (to & 7) - x, dy = (to >> 3) - y, ax = Math.abs(dx), ay = Math.abs(dy);
+			if (to == sq) continue;
+			boolean line = dx == 0 || dy == 0, slope = ax == ay;
+			if (switch (p) {
+				case PAWN -> dy == s && ax <= 1 || dx == 0 && dy == 2 * s && y == (s > 0 ? 1 : 6);
+				case KNIGHT -> ax * ay == 2;
+				case BISHOP -> slope;
+				case ROOK -> line;
+				case QUEEN -> line || slope;
+				case KING -> Math.max(ax, ay) == 1 || dy == 0 && ax == 2 && sq == (s > 0 ? 4 : 60) && (castling & (dx > 0 ? 1 : 2) << (s > 0 ? 0 : 2)) != 0;
+				default -> false;
+			}) out.add(to);
+		}
+		return out;
+	}
+
+	/** This move in the usual notation; the letters are those of knight, bishop, rook, queen and king. */
+	private String notation(int m, String letters) {
+		int from = m & 63, to = m >> 6 & 63, kind = Math.abs(board[from]);
+		String s;
+		if (kind == KING && Math.abs(to - from) == 2) {
+			s = to > from ? "O-O" : "O-O-O";
+		} else {
+			boolean takes = board[to] != 0 || kind == PAWN && (from & 7) != (to & 7);
+			StringBuilder b = new StringBuilder();
+			if (kind == PAWN) {
+				if (takes) b.append((char) ('a' + (from & 7)));
+			} else {
+				b.append(letters.charAt(kind - KNIGHT));
+				boolean twin = false, file = false, rank = false;
+				for (int o : legal) {
+					int of = o & 63;
+					if (of == from || (o >> 6 & 63) != to || Math.abs(board[of]) != kind) continue;
+					twin = true;
+					file |= (of & 7) == (from & 7);
+					rank |= of >> 3 == from >> 3;
+				}
+				if (twin && (!file || rank)) b.append((char) ('a' + (from & 7)));
+				if (file) b.append((char) ('1' + (from >> 3)));
+			}
+			if (takes) b.append('x');
+			b.append((char) ('a' + (to & 7))).append((char) ('1' + (to >> 3)));
+			if (m >> 12 > 0) b.append('=').append(letters.charAt((m >> 12) - KNIGHT));
+			s = b.toString();
+		}
+		return s;
+	}
+
+	/** The whole match in the usual notation. */
+	static List<String> notation(List<Integer> moves, String letters) {
+		List<String> out = new ArrayList<>();
+		Chess c = new Chess(false);
+		for (int m : moves) {
+			String s = c.notation(m, letters);
+			c.make(m);
+			c.legal = c.generate();
+			out.add(s + (c.checked() ? c.legal.isEmpty() ? "#" : "+" : ""));
+		}
+		return out;
+	}
+
 	// ---- the phone as an opponent ----
+
+	/** The phone accepts a draw when it does not stand better, and not at the very beginning. */
+	boolean wouldDraw(boolean phoneIsWhite) {
+		if (moves.size() < 20) return false;
+		int v = search(2, -1_000_000, 1_000_000);
+		return (white == phoneIsWhite ? v : -v) <= 0;
+	}
+
 
 	private static final int[] WORTH = {0, 100, 320, 330, 500, 900, 0};
 

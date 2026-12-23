@@ -1,8 +1,8 @@
-# Resurgence Phone 4.0 · Minecraft 1.21.11 Fabric
+# Resurgence Phone 4.1 · Minecraft 1.21.11 Fabric
 
 ## Installare il telefono
 Metti in `mods`:
-- `resurgence-phone-4.0.0.jar`
+- `resurgence-phone-4.1.0.jar`
 - Fabric API per 1.21.11
 
 Se avevi **Echofono**, togli il suo jar: è la stessa mod con il nome nuovo. Identità, amici, messaggi e foto passano da soli nella cartella `resurgence-phone`; quella vecchia, `echofono`, resta com'era. I codici amico già scambiati restano validi.
@@ -47,14 +47,33 @@ Basta che **uno dei due** incolli il codice, e non serve essere collegati nello 
 | Gioco | Come si gioca | Classifica |
 |---|---|---|
 | Block Boom | trascina i pezzi sulla griglia, oppure clicca il pezzo e poi la casella | punti |
-| Snake | WASD o frecce | mele (quella d'oro vale 3) |
-| Tetro | A/D muovi, W gira, S scendi, Spazio lascia, C tieni | punti |
+| Snake | WASD o frecce | mele |
+| Tetro | A/D muovi, W gira, Q gira al contrario, S scendi, Spazio lascia, C tieni | punti |
 | Fusione | WASD, frecce o trascina: unisci due minerali uguali | punti |
 | Minecart Surfers | A/D cambi binario, W o Spazio salti, S rotoli, oppure trascini col mouse | metri, più 2 per ogni smeraldo |
 | Vola Pollo | Spazio o clic | tronchi superati |
 | Riflessi | clicca quando diventa verde | media di 5 prove |
 | Blackjack | fiches finte, senza valore | massimo raggiunto |
 | Scacchi, Tris, Forza 4 | contro il telefono (3 livelli) o contro un amico | vittorie, sconfitte e patte |
+
+### Scacchi
+- **Clicca un pezzo**: i pallini mostrano dove può andare, i cerchi cosa può mangiare. Poi clicca la casella, oppure trascina il pezzo.
+- **Arrocco**: sposta il re di due caselle, oppure portalo sulla tua torre. Serve che re e torre non si siano mai mossi, che in mezzo non ci sia nulla e che il re non sia sotto scacco, non passi e non arrivi su una casella attaccata.
+- **Premosse**: mentre tocca all'altro muovi già i tuoi pezzi, anche più volte di fila. Le caselle diventano rosse e le mosse partono da sole. Se una non è più possibile si annullano tutte. Per toglierle: clic destro, o clic su una casella vuota.
+- **Orologio** contro un amico: senza tempo, 1, 3, 3|2, 5, 10 minuti o 15|10. La prima mossa di ciascuno non consuma tempo. Finito il tempo si perde, ma è patta se l'altro non ha i pezzi per dare matto.
+- **Offri patta** sotto la scacchiera. La bandierina premuta due volte ti fa arrendere, o annulla la partita se non avete ancora mosso entrambi.
+- Patta automatica per stallo, stessa posizione tre volte, 50 mosse senza catture né pedoni, pezzi insufficienti.
+- Le frecce ai lati (anche sulla tastiera) rivedono le mosse già giocate.
+- Se cade la linea e nessuno dei due può sapere cosa ha giocato l'altro, la partita col tempo viene annullata.
+- Orologio, offerta di patta e regole nuove richiedono la 4.1 a entrambi. Con chi ha la 4.0 si gioca senza orologio.
+
+### Regole degli altri giochi
+- **Blackjack**: 6 mazzi, il banco sta su ogni 17, blackjack paga 3 a 2. Puoi dividere due carte dello stesso valore (fino a 4 mani, gli assi ricevono una carta sola), raddoppiare anche dopo aver diviso, e assicurarti quando il banco ha un asso (paga 2 a 1).
+- **Tetro**: rotazioni, velocità e punti del Tetris moderno. T-Spin, serie di Tetro, combo e campo vuoto valgono di più. Un pezzo appoggiato si può ancora spostare per mezzo secondo.
+- **Fusione**: come 2048. La stella del Nether vale 2048, poi si può continuare fino a 131072.
+- **Snake** e **Vola Pollo**: velocità sempre uguale. Una mela vale un punto.
+- **Block Boom**: la combo resta viva se completi una riga entro tre pezzi; svuotare la griglia dà 300 punti. Il gioco originale non pubblica la sua formula dei punti, quindi questa è nostra.
+
 
 - Snake, Tetro, Vola Pollo e Minecart Surfers si fermano da soli se chiudi il telefono. **P** mette in pausa.
 - **Sfidare un amico**: apri Scacchi, Tris o Forza 4 e premi **Sfida** accanto al suo nome. Gli arriva una notifica; può accettare o rifiutare.

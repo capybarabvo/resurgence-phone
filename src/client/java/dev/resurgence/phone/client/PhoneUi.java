@@ -338,20 +338,21 @@ public final class PhoneUi {
 	}
 
 	static void press() {
-		ui.click = true;
+		ui.click = ui.down = true;
 		pressedAt = System.nanoTime();
 		dirty();
 	}
 
 	static void release() {
 		ui.release = true;
+		ui.down = false;
 		dirty();
 	}
 
 	/** A key for the game on the screen; false when it means nothing there. */
 	static boolean key(int key, boolean again) {
 		if (app == App.HOME && !again) Fx.key(key);
-		if (app != App.GAME || !GamesUi.key(key, again)) return false;
+		if (app == App.BOARD ? !GamesUi.boardKey(key) : app != App.GAME || !GamesUi.key(key, again)) return false;
 		dirty();
 		return true;
 	}

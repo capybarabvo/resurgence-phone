@@ -105,6 +105,7 @@ public final class PhoneClient implements ClientModInitializer {
 		while (STOW.consumeClick()) stow();
 		PhoneView.tick();
 		Friends.tick();
+		Games.tick();
 		Insta.tick();
 		if (mc.player == null) return;
 		CallClient.tick();

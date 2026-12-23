@@ -25,7 +25,7 @@ final class Friends implements Link.Listener {
 	static final int MAX_TEXT = 256, MAX_PHOTO = 380_000;
 	private static final int PROFILE = 1, MESSAGE = 2, RECEIPT = 3, CALL = 4, USING = 5, GAME = 6, SCORES = 7, GROUP = 8, GROUP_TEXT = 9, GROUP_RECEIPT = 10, GROUP_LEAVE = 11, GROUP_CALL = 12;
 	/** What this phone can do, told to the friends. */
-	private static final int PHONE = 1;
+	private static final int PHONE = 2;
 	/** Without this player. */
 	static final int MAX_MEMBERS = 9;
 	private static final int MAX_GROUPS = 40, MAX_ASKED = 30;
@@ -37,6 +37,8 @@ final class Friends implements Link.Listener {
 		int phone;
 		long time;
 		boolean flag;
+		/** Of a match: version of the rules, minutes and seconds for each move, time still left to the sender. */
+		int rules, minutes, add, left;
 	}
 
 	static void start() {
