@@ -22,6 +22,15 @@ public final class Strip {
 		passes = Lens.passCount;
 	}
 
+	/** How many pieces of world the player's view should have now. */
+	static int inView() {
+		Minecraft mc = Minecraft.getInstance();
+		var f = mc.gameRenderer.mainCamera().getCullFrustum();
+		var list = new java.util.ArrayList<net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection>();
+		mc.levelRenderer.sectionOcclusionGraph().addSectionsInFrustum(f, list, new java.util.ArrayList<>());
+		return list.size();
+	}
+
 	public static void frame() {
 		if (left <= 0) return;
 		boolean last = --left == 0;

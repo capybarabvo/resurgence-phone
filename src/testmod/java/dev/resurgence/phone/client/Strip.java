@@ -26,6 +26,18 @@ public final class Strip {
 		seen = Lens.passCount;
 	}
 
+	/** How many pieces of world the player's view should have now. */
+	static int inView() {
+		Minecraft mc = Minecraft.getInstance();
+		var camera = mc.gameRenderer.getMainCamera();
+		var f = new net.minecraft.client.renderer.culling.Frustum(new org.joml.Matrix4f().rotation(camera.rotation().conjugate(new org.joml.Quaternionf())),
+				mc.gameRenderer.getProjectionMatrix(mc.gameRenderer.getFov(camera, 1, true)));
+		f.prepare(camera.position().x, camera.position().y, camera.position().z);
+		var list = new java.util.ArrayList<net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection>();
+		mc.levelRenderer.getSectionOcclusionGraph().addSectionsInFrustum(f.offsetToFullyIncludeCameraCube(8), list, new java.util.ArrayList<>());
+		return list.size();
+	}
+
 	public static void frame() {
 		if (left <= 0) return;
 		Minecraft mc = Minecraft.getInstance();

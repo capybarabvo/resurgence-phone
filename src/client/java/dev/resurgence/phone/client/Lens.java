@@ -240,6 +240,7 @@ public final class Lens {
 			Matrix4f proj = new Matrix4f().perspective((float) (2 * Math.atan(half)), have, 0.05F, renderer.getDepthFar());
 			Matrix4f view = new Matrix4f().rotation(camera.rotation().conjugate(new Quaternionf()));
 			RenderSystem.setProjectionMatrix(projection.getBuffer(proj), ProjectionType.PERSPECTIVE);
+			mc.levelRenderer.prevCamRotX = Double.NaN; // what is in view has to be chosen again, now and in the next normal frame
 			mc.levelRenderer.renderLevel(pool, delta, false, camera, view, proj, proj, fog, fogColor, sky);
 			renderer.getFeatureRenderDispatcher().renderAllFeatures();
 			renderer.renderBuffers.bufferSource().endBatch();
@@ -248,6 +249,7 @@ public final class Lens {
 		} finally {
 			NvidiumHelp.forget();
 			giveBack(oldMain);
+			mc.levelRenderer.prevCamRotX = Double.NaN;
 			mc.mainRenderTarget = oldMain;
 			mc.levelRenderer.entityOutlineTarget = oldOutline;
 			camera.detached = oldDetached;

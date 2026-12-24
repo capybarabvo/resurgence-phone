@@ -16,3 +16,4 @@ accessible	field	com/mojang/blaze3d/pipeline/RenderTarget	colorTexture	Lcom/moja
 accessible	field	com/mojang/blaze3d/pipeline/RenderTarget	colorTextureView	Lcom/mojang/blaze3d/textures/GpuTextureView;
 accessible	field	com/mojang/blaze3d/pipeline/RenderTarget	depthTexture	Lcom/mojang/blaze3d/textures/GpuTexture;
 accessible	field	com/mojang/blaze3d/pipeline/RenderTarget	depthTextureView	Lcom/mojang/blaze3d/textures/GpuTextureView;
+accessible	field	net/minecraft/client/renderer/LevelRenderer	prevCamRotX	D

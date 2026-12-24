@@ -221,6 +221,12 @@ public class Pilot implements ClientModInitializer {
 				String[] v = arg.split(" ");
 				Flash.start(v[0], Integer.parseInt(v[1]));
 			}
+			case "count" -> Side.count(arg);
+			case "fly" -> {
+				mc.player.getAbilities().flying = arg.equals("on");
+				mc.options.keyUp.setDown(arg.equals("on"));
+			}
+			case "side" -> Side.command(arg);
 			case "strip" -> Strip.start(arg.split(" ")[0], Integer.parseInt(arg.split(" ")[1]));
 			case "wall" -> mc.options.renderDistance().set(Integer.parseInt(arg));
 			case "option" -> {

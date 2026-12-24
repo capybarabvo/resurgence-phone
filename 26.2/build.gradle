@@ -34,6 +34,7 @@ def names = [
 	'mc.gameRenderer.getFov(mc.gameRenderer.getMainCamera(), 1, false)': 'mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState.hudFov',
 	'public void render(GuiGraphicsExtractor': 'public void extractRenderState(GuiGraphicsExtractor',
 	'public void renderBackground(GuiGraphicsExtractor': 'public void extractBackground(GuiGraphicsExtractor',
+	'levelRenderer.getVisibleSections()': 'levelRenderer.visibleSections()',
 	'method = "renderArmWithItem"': 'method = "submitArmWithItem"',
 ]
 
