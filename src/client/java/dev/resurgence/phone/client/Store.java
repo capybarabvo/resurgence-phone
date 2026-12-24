@@ -52,6 +52,9 @@ public final class Store {
 		/** Names of the devices for the voice, empty for the ones of the system, and the strength of the microphone in percent. */
 		public String microphone = "", speaker = "";
 		public int boost = 100;
+		/** What to do with a new version of the mod, see {@link Updates}, and the one that is not wanted. */
+		public int updates;
+		public String skipped = "";
 	}
 
 	public static final class Message {

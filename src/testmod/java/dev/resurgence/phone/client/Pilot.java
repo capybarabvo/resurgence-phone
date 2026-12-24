@@ -303,6 +303,9 @@ public class Pilot implements ClientModInitializer {
 				say(arg + " frames=" + heard + " Hz=" + (heard == 0 ? 0 : crossings * 50 / heard) + " test=" + Devices.test + " level=" + (int) Devices.level + " mic=" + Store.settings.microphone + " speaker=" + Store.settings.speaker + " boost=" + Store.settings.boost + " toast=" + PhoneUi.toast);
 				heard = crossings = 0;
 			}
+			case "upd" -> say(arg + " state=" + Updates.state + " running=" + Updates.running() + " version=" + Updates.version() + " waiting=" + Updates.waiting() + " mode=" + Store.settings.updates + " skipped=" + Store.settings.skipped + " mine=" + Updates.mine());
+			case "updmode" -> Store.settings.updates = Integer.parseInt(arg);
+			case "updlook" -> Updates.look();
 			case "loss" -> Link.testLoss = Double.parseDouble(arg);
 			case "chat" -> PhoneUi.chat(friend());
 			case "msg" -> PhoneUi.post(friend(), arg, "");

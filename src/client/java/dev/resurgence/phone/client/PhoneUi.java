@@ -21,7 +21,7 @@ import net.minecraft.world.entity.player.PlayerSkin;
 public final class PhoneUi {
 	private PhoneUi() {}
 
-	enum App { LOCK, HOME, CALLS, CONTACTS, MESSAGES, CHAT, CAMERA, ALBUM, PHOTO, SEND, CLOCK, SETTINGS, CALL, ADD, INSTA, IPOST, ICOMMENTS, IPROFILE, SHADE, DIAL, GAMES, GAME, DUELS, BOARD, RANK, FILM, GROUP, GATHER, AUDIO }
+	enum App { LOCK, HOME, CALLS, CONTACTS, MESSAGES, CHAT, CAMERA, ALBUM, PHOTO, SEND, CLOCK, SETTINGS, CALL, ADD, INSTA, IPOST, ICOMMENTS, IPROFILE, SHADE, DIAL, GAMES, GAME, DUELS, BOARD, RANK, FILM, GROUP, GATHER, AUDIO, UPDATE }
 
 	private record Person(UUID id, String name, boolean online) {}
 	/** Ref is the match a notification of the games is about. */
@@ -445,6 +445,7 @@ public final class PhoneUi {
 			case ADD -> go(App.CONTACTS);
 			case SHADE -> go(under);
 			case AUDIO -> go(audioBack);
+			case UPDATE -> go(App.SETTINGS);
 			case DIAL -> go(App.CALLS);
 			case GAME, DUELS, BOARD, RANK -> GamesUi.back();
 			case IPOST, ICOMMENTS, IPROFILE -> {
@@ -549,6 +550,7 @@ public final class PhoneUi {
 			case GROUP -> groupScreen();
 			case GATHER -> gather();
 			case AUDIO -> audio();
+			case UPDATE -> update();
 		}
 		ui.unclip();
 		Fx.draw(ui);
@@ -839,7 +841,7 @@ public final class PhoneUi {
 		if (tile("people", "contacts", x[0], y[0], 0xFF8E6BE8, 0)) go(App.CONTACTS);
 		else if (tile("album", "album", x[1], y[0], 0xFFF08A24, 0)) go(App.ALBUM);
 		else if (tile("clock", "clock", x[2], y[0], 0xFF3A3C44, 0)) go(App.CLOCK);
-		else if (tile("gear", "settings", x[3], y[0], 0xFF7A7D87, 0)) go(App.SETTINGS);
+		else if (tile("gear", "settings", x[3], y[0], 0xFF7A7D87, Updates.waiting() ? 1 : 0)) go(App.SETTINGS);
 		else if (tile("plus", "add", x[0], y[1], 0xFF2BA7A0, Store.book.asking.size())) go(App.ADD);
 		else if (tile("games", "games", x[1], y[1], 0xFF5557E0, Games.waiting())) go(App.GAMES);
 		else if (tile("batixven", "batixven", x[2], y[1], WHITE, 0)) net.minecraft.util.Util.getPlatform().openUri(CHANNEL);
@@ -1706,7 +1708,8 @@ public final class PhoneUi {
 		title(tr("app.settings"), true);
 		Store.Settings s = Store.settings;
 		boolean changed = false;
-		ui.round(8, 46, 144, 8 * 26, 10, PANEL);
+		rows = list(44, 296, 290) + 2;
+		ui.round(8, rows, 144, 9 * 26, 10, PANEL);
 		if (row(0, "wall", 0xFF2BA7A0, "wallpaper", s.wallpaperPhoto.isEmpty() ? tr("wall." + Math.floorMod(s.wallpaper, walls())) : tr("photo"))) {
 			if (!s.wallpaperPhoto.isEmpty()) s.wallpaperPhoto = "";
 			else s.wallpaper = (Math.floorMod(s.wallpaper, walls()) + 1) % walls();
@@ -1741,11 +1744,16 @@ public final class PhoneUi {
 			go(App.AUDIO);
 			return;
 		}
+		if (row(8, "in", 0xFF2BA7A0, "updates", Updates.waiting() ? tr("update.available", Updates.version()) : tr("update.mode." + Math.clamp(s.updates, 0, 2)))) {
+			go(App.UPDATE);
+			return;
+		}
 		if (changed) Store.saveSettings();
-		ui.center("Resurgence Phone " + VERSION, 80, 260, 2.2, INK);
-		ui.center(tr("private_note"), 80, 271, 2, DIM);
-		if (!s.secrets.isEmpty()) ui.center(tr("secret.found", s.secrets.size(), Fx.SECRETS.size()), 80, 282, 2, 0xFFE0A21B);
-		if (ui.clicked(20, 254, 120, 14) && !Fx.has("builder")) {
+		double y = rows + 9 * 26 + 6;
+		ui.center("Resurgence Phone " + VERSION, 80, y, 2.2, INK);
+		ui.center(tr("private_note"), 80, y + 11, 2, DIM);
+		if (!s.secrets.isEmpty()) ui.center(tr("secret.found", s.secrets.size(), Fx.SECRETS.size()), 80, y + 22, 2, 0xFFE0A21B);
+		if (ui.clicked(20, y - 6, 120, 14) && !Fx.has("builder")) {
 			taps++;
 			if (taps >= 7) {
 				s.wallpaper = SKULK;
@@ -1763,7 +1771,7 @@ public final class PhoneUi {
 			.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("");
 
 	static boolean row(int i, String icon, int color, String key, String value) {
-		double y = 46 + i * 26;
+		double y = rows + i * 26;
 		if (ui.hover(8, y, 144, 26)) ui.round(9, y + 1, 142, 24, 9, HOVER);
 		ui.app(15, y + 5, 16, 16, 5, color);
 		ui.icon(icon, 23, y + 13, 3.4, WHITE);
@@ -1772,6 +1780,63 @@ public final class PhoneUi {
 		ui.icon("right", 143, y + 13, 2, DIM);
 		if (i > 0) ui.rect(38, y, 108, 0.4, LINE);
 		return ui.clicked(8, y, 144, 26);
+	}
+
+	/** Top of the rows of the settings. */
+	private static double rows;
+
+	/** The new version of the mod, and what to do with the next ones. */
+	private static void update() {
+		title(tr("update.title"), true);
+		Store.Settings s = Store.settings;
+		Updates.State now = Updates.state;
+		boolean there = !Updates.version().isEmpty();
+		ui.round(8, 46, 144, 132, 10, PANEL);
+		ui.center(there ? "Resurgence Phone " + Updates.version() : tr(now == Updates.State.LOOKING ? "update.looking" : now == Updates.State.FAILED ? "update.failed" : "update.latest"), 80, 55, 2.4, INK);
+		ui.center(tr("update.yours", VERSION), 80, 67, 2, DIM);
+		List<String> news = ui.wrap(Updates.news(), 128, 2);
+		for (int i = 0; i < Math.min(6, news.size()); i++) ui.text(news.get(i), 16, 82 + i * 9, 2, INK);
+		switch (now) {
+			case FOUND, FAILED -> {
+				if (!there) {
+					if (small(tr("update.look"), 38, 158, 84, accent())) Updates.look();
+				} else {
+					if (now == Updates.State.FAILED) ui.center(tr("update.failed"), 80, 146, 2, RED);
+					if (small(tr("update.download"), 14, 158, 64, accent())) Updates.download();
+					if (small(tr("update.skip"), 82, 158, 64, FIELD)) {
+						s.skipped = Updates.version();
+						Store.saveSettings();
+						go(App.SETTINGS);
+						return;
+					}
+				}
+			}
+			case LOADING -> ui.center(tr("update.loading"), 80, 162, 2, accent());
+			case READY -> {
+				ui.center(tr("update.ready"), 80, 156, 2, GREEN);
+				ui.center(tr("update.ready2"), 80, 166, 2, GREEN);
+			}
+			case NONE -> {
+				if (small(tr("update.look"), 38, 158, 84, accent())) Updates.look();
+			}
+			case LOOKING -> {}
+		}
+		ui.text(tr("update.next"), 12, 190, 2.2, INK);
+		ui.round(8, 202, 144, 57, 8, PANEL);
+		for (int i = 0; i < 3; i++) {
+			double y = 202 + i * 19;
+			if (ui.hover(8, y, 144, 19)) ui.round(9, y + 1, 142, 17, 7, HOVER);
+			if (i > 0) ui.rect(14, y, 132, 0.4, LINE);
+			boolean on = s.updates == i;
+			ui.text(tr("update.mode." + i), 14, y + 6.2, 2, on ? INK : DIM);
+			if (on) ui.disc(142, y + 9.5, 3, accent());
+			else ui.ring(142, y + 9.5, 3, 0.8, DIM);
+			if (ui.clicked(8, y, 144, 19)) {
+				s.updates = i;
+				Store.saveSettings();
+				if (i == Updates.ALONE && Updates.waiting() && Updates.mine() != null) Updates.download();
+			}
+		}
 	}
 
 	private static App audioBack = App.SETTINGS;

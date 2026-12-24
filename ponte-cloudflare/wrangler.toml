@@ -6,6 +6,10 @@ compatibility_flags = ["no_websocket_standard_binary_type"]
 workers_dev = true
 send_metrics = false
 
+# the new versions of the mod, made by release.mjs; served without waking the bridge
+[assets]
+directory = "public"
+
 [build]
 command = "worker-build --release"
 

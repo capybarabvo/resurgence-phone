@@ -44,3 +44,16 @@ npx wrangler deploy            # lo mette online
 ```
 
 L'indirizzo pubblico va in `Bridge.HOME`.
+
+## Pubblicare una versione
+
+I telefoni leggono `update.json` e i jar dal ponte. Dopo aver messo i due jar in `consegna` e scritto le novità in `consegna/novita.json`:
+
+```
+cd ponte-cloudflare
+node release.mjs               # firma e prepara public/
+npx wrangler deploy
+node release.mjs check https://resurgence-phone.resurgence-phone-ponte.workers.dev
+```
+
+La chiave per firmare è `.resurgence-phone/update.key` nella cartella dell'utente, fuori dal repository. Va tenuta segreta e copiata in un posto sicuro: senza, i telefoni non accettano più versioni nuove.

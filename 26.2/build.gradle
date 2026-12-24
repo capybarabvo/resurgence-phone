@@ -125,6 +125,8 @@ tasks.register('testmodJar', Jar) {
 }
 tasks.register('prodClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
 	mods.from tasks.named('testmodJar'), fileTree(providers.gradleProperty('prodMods').getOrElse('build/prod-mods'))
+	// -PprodSelf=no: the jar of the mod lies in the folder mods of the run, as for a player
+	if (providers.gradleProperty('prodSelf').getOrElse('') == 'no') mods.setFrom(tasks.named('testmodJar'), fileTree(providers.gradleProperty('prodMods').getOrElse('build/prod-mods')))
 	runDir = file(providers.gradleProperty('prodRun').getOrElse('build/prod'))
 	jvmArgs.add('-Xmx1800m')
 	programArgs.addAll('--username', 'carla', '--width', '960', '--height', '600')

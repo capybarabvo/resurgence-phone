@@ -1,12 +1,12 @@
-# Resurgence Phone 4.1.2 · Minecraft Fabric
+# Resurgence Phone 4.2.0 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-4.1.2.jar` | 21 |
-| 26.2 | `resurgence-phone-4.1.2+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-4.2.0.jar` | 21 |
+| 26.2 | `resurgence-phone-4.2.0+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 
@@ -22,6 +22,17 @@ Serve solo a chi usa il telefono. Il server Minecraft non deve installare nulla 
 - Quando ti chiamano, **K** risponde e **J** rifiuta. Se è una videochiamata rispondi con la fotocamera accesa.
 - Per girarti col telefono aperto **tieni premuto il tasto destro** e muovi il mouse. Va bene anche il sinistro, sull'immagine della fotocamera o fuori dal telefono.
 - Un clic destro senza muovere il mouse torna indietro.
+
+## Aggiornamenti
+Dalla 4.2 il telefono controlla all'avvio e ogni 6 ore se c'è una versione nuova. Quando c'è ti arriva una notifica.
+In **Impostazioni → Aggiornamenti** scegli cosa fare:
+
+- **Avvisami e chiedi** (all'inizio è così): decidi tu tra **Scarica** e **Salta questa**.
+- **Scarica da sola**: la scarica e ti avvisa quando è pronta.
+- **Non cercare**: nessun controllo e nessun avviso.
+
+La versione scaricata prende il posto di quella vecchia quando chiudi Minecraft. Ogni file è firmato: se è stato modificato da qualcuno il telefono lo rifiuta.
+Se la mod non è un normale file nella cartella `mods`, **Scarica** apre il download nel browser.
 
 ## Aggiungere un amico
 1. Apri **Aggiungi** e premi **Copia il mio codice**.

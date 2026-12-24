@@ -12,3 +12,4 @@ node_modules/
 .wrangler/
 target/
 ponte-cloudflare/build/
+ponte-cloudflare/public/
