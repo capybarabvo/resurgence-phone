@@ -8,9 +8,8 @@ import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.LineUnavailableException;
 import javax.sound.sampled.SourceDataLine;
-import javax.sound.sampled.TargetDataLine;
 
 /** The voice of a call. The microphone is open only while a call is connected and not muted. */
 final class Voice {
@@ -78,9 +77,9 @@ final class Voice {
 
 	private static void capture(int mine) {
 		int seq = 0, tail = 0;
-		TargetDataLine line = null;
+		boolean told = false;
+		Devices.Microphone line = null;
 		try {
-			byte[] raw = new byte[FRAME * 2];
 			short[] pcm = new short[FRAME];
 			while (session == mine) {
 				if (muted) {
@@ -95,17 +94,27 @@ final class Voice {
 					pcm = testMicrophone.get();
 					Thread.sleep(20);
 				} else {
-					if (line == null) {
-						line = AudioSystem.getTargetDataLine(FORMAT);
-						line.open(FORMAT, FRAME * 2 * 8);
-						line.start();
+					if (line != null && !line.name.equals(Store.settings.microphone)) {
+						line.close(); // another one was chosen during the call
+						line = null;
+						told = false;
 					}
-					if (line.read(raw, 0, raw.length) < raw.length) continue;
-					for (int i = 0; i < FRAME; i++) pcm[i] = (short) (raw[i * 2] & 0xFF | raw[i * 2 + 1] << 8);
+					try {
+						if (line == null) line = Devices.Microphone.open();
+						if (!line.read(pcm)) throw new LineUnavailableException("The microphone has gone away");
+					} catch (LineUnavailableException e) {
+						if (line != null) line.close();
+						line = null;
+						if (!told) {
+							ResurgencePhone.LOG.warn("Microphone not available", e);
+							net.minecraft.client.Minecraft.getInstance().execute(() -> PhoneUi.toast(PhoneUi.tr("no_microphone")));
+						}
+						told = true;
+						Thread.sleep(1000); // it can be plugged in, or another one chosen
+						continue;
+					}
 				}
-				long sum = 0;
-				for (short s : pcm) sum += (long) s * s;
-				tail = Math.sqrt(sum / (double) FRAME) > 180 ? 15 : tail - 1; // silence is not sent
+				tail = Devices.loudness(pcm) > Devices.QUIET ? 15 : tail - 1; // silence is not sent
 				if (tail > 0) {
 					byte[] packet = encode(pcm);
 					for (UUID to : CallClient.talking) Link.audio(to, seq, packet);
@@ -116,7 +125,6 @@ final class Voice {
 			Thread.currentThread().interrupt();
 		} catch (Exception e) {
 			ResurgencePhone.LOG.warn("Microphone not available", e);
-			net.minecraft.client.Minecraft.getInstance().execute(() -> PhoneUi.toast(PhoneUi.tr("no_microphone")));
 		} finally {
 			if (line != null) line.close();
 		}
@@ -124,12 +132,8 @@ final class Voice {
 
 	private static void play(int mine) {
 		SourceDataLine line = null;
+		String chosen = null;
 		try {
-			if (testSpeaker == null) {
-				line = AudioSystem.getSourceDataLine(FORMAT);
-				line.open(FORMAT, FRAME * 2 * 6);
-				line.start();
-			}
 			byte[] raw = new byte[FRAME * 2];
 			int[] sum = new int[FRAME];
 			short[] pcm = new short[FRAME];
@@ -150,6 +154,23 @@ final class Voice {
 				for (int i = 0; i < FRAME; i++) pcm[i] = (short) Math.clamp(sum[i], -32768, 32767);
 				if (testSpeaker != null) {
 					testSpeaker.accept(pcm.clone());
+					Thread.sleep(18);
+					continue;
+				}
+				String wanted = Store.settings.speaker;
+				if (!wanted.equals(chosen)) {
+					if (line != null) line.close();
+					line = null;
+					chosen = wanted;
+					try {
+						line = Devices.speaker(FRAME * 2 * 6);
+						line.start();
+					} catch (LineUnavailableException e) {
+						ResurgencePhone.LOG.warn("Speaker not available", e);
+						net.minecraft.client.Minecraft.getInstance().execute(() -> PhoneUi.toast(PhoneUi.tr("no_speaker")));
+					}
+				}
+				if (line == null) {
 					Thread.sleep(18);
 					continue;
 				}

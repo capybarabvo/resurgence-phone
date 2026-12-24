@@ -49,6 +49,9 @@ public final class Store {
 		public boolean codeGiven;
 		public boolean videoSound = true;
 		public int handHints;
+		/** Names of the devices for the voice, empty for the ones of the system, and the strength of the microphone in percent. */
+		public String microphone = "", speaker = "";
+		public int boost = 100;
 	}
 
 	public static final class Message {

@@ -9,7 +9,6 @@ import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.SourceDataLine;
 import net.minecraft.client.Minecraft;
 
@@ -113,8 +112,7 @@ final class Film {
 			boolean running = false;
 			if (tape.sounds.size() >= total && Voice.testSpeaker == null) {
 				try {
-					line = AudioSystem.getSourceDataLine(Voice.FORMAT);
-					line.open(Voice.FORMAT, Video.SAMPLES * 2 * 6);
+					line = Devices.speaker(Video.SAMPLES * 2 * 6);
 				} catch (Exception e) {
 					ResurgencePhone.LOG.warn("Speaker not available", e);
 					line = null;

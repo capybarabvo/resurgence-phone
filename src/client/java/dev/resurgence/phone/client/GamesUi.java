@@ -466,6 +466,7 @@ final class GamesUi {
 			if (promoting >= 0 && !turn) promoting = -1;
 		}
 		Chess c = shown(m);
+		int ply = looking; // a click below can change it, this picture still shows the same move
 		double x0 = 4, y0 = 65, size = 19;
 		boolean white = m.first, live = looking < 0, active = live && m.stage == Games.Stage.ACTIVE;
 		// before the friend has played, moves are only planned, one after the other
@@ -511,7 +512,7 @@ final class GamesUi {
 		if (live) c = (Chess) Games.board(m);
 		plan = active && m.stage == Games.Stage.ACTIVE && (!Games.myTurn(m) || !m.planned.isEmpty());
 		board = plan ? c.planned(m.planned) : c.board;
-		int shownMoves = live ? m.moves.size() : looking;
+		int shownMoves = live ? m.moves.size() : ply;
 		int last = shownMoves == 0 ? -1 : m.moves.get(shownMoves - 1);
 		int check = c.checked() ? c.king(c.turn() == 0) : -1;
 		float t = live && landed != m.moves.size() ? since(m, 150) : 1;

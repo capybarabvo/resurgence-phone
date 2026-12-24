@@ -1,5 +1,6 @@
 package dev.resurgence.phone.client;
 
+import dev.resurgence.phone.ResurgencePhone;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.time.Instant;
@@ -20,7 +21,7 @@ import net.minecraft.world.entity.player.PlayerSkin;
 public final class PhoneUi {
 	private PhoneUi() {}
 
-	enum App { LOCK, HOME, CALLS, CONTACTS, MESSAGES, CHAT, CAMERA, ALBUM, PHOTO, SEND, CLOCK, SETTINGS, CALL, ADD, INSTA, IPOST, ICOMMENTS, IPROFILE, SHADE, DIAL, GAMES, GAME, DUELS, BOARD, RANK, FILM, GROUP, GATHER }
+	enum App { LOCK, HOME, CALLS, CONTACTS, MESSAGES, CHAT, CAMERA, ALBUM, PHOTO, SEND, CLOCK, SETTINGS, CALL, ADD, INSTA, IPOST, ICOMMENTS, IPROFILE, SHADE, DIAL, GAMES, GAME, DUELS, BOARD, RANK, FILM, GROUP, GATHER, AUDIO }
 
 	private record Person(UUID id, String name, boolean online) {}
 	/** Ref is the match a notification of the games is about. */
@@ -118,6 +119,8 @@ public final class PhoneUi {
 		if (banner != null && banner.target == next) banner = null;
 		if (app == App.CAMERA && next != App.CAMERA) Video.stop();
 		if (app == App.FILM) Film.close();
+		if (app == App.AUDIO) Devices.stop();
+		if (next == App.AUDIO) Devices.refresh();
 		if (next == App.FILM) Film.open(photo);
 		app = next;
 		appSince = System.currentTimeMillis();
@@ -441,6 +444,7 @@ public final class PhoneUi {
 			case SEND -> go(App.PHOTO);
 			case ADD -> go(App.CONTACTS);
 			case SHADE -> go(under);
+			case AUDIO -> go(audioBack);
 			case DIAL -> go(App.CALLS);
 			case GAME, DUELS, BOARD, RANK -> GamesUi.back();
 			case IPOST, ICOMMENTS, IPROFILE -> {
@@ -477,11 +481,12 @@ public final class PhoneUi {
 			Lens.fps = 20;
 		}
 		GamesUi.tick();
+		if (Devices.test != Devices.Test.OFF && !PhoneView.open()) Devices.stop(); // never listening with the phone away
 		if (!seen) return;
 		long now = System.nanoTime();
 		long sinceDraw = now - lastDraw;
 		boolean moving = System.currentTimeMillis() < Math.max(toastUntil + 100, Math.max(flashUntil + 100, Math.max(appSince + 200, banner == null ? 0 : bannerUntil + 100)))
-				|| shotAt > 0 || app == App.CLOCK && watchRuns || app == App.ADD && !Bridge.ready() || app == App.FILM && Film.playing || GamesUi.animated() || Fx.running() || CallClient.state == CallClient.State.RINGING || CallClient.state == CallClient.State.INCOMING;
+				|| shotAt > 0 || app == App.CLOCK && watchRuns || app == App.ADD && !Bridge.ready() || app == App.AUDIO && Devices.test != Devices.Test.OFF || app == App.FILM && Film.playing || GamesUi.animated() || Fx.running() || CallClient.state == CallClient.State.RINGING || CallClient.state == CallClient.State.INCOMING;
 		// snow falls slowly: a few pictures a second are enough
 		if ((app == App.LOCK || app == App.HOME) && (Fx.winter() || app == App.LOCK) && sinceDraw > (Fx.winter() ? 70_000_000L : 200_000_000L)) dirty = true;
 		boolean need = ui.click || ui.release || dirty && sinceDraw > 25_000_000L || hoverDirty && sinceDraw > 65_000_000L || moving && sinceDraw > (GamesUi.fast() ? 24_000_000L : 50_000_000L) || sinceDraw > 1_000_000_000L;
@@ -495,7 +500,20 @@ public final class PhoneUi {
 		if (clicked) dirty = true; // show the result of the click on the next frame
 	}
 
+	/** A mistake in one app closes that app, not the game. */
 	static void draw() {
+		try {
+			paint();
+		} catch (RuntimeException e) {
+			if (app == App.HOME) throw e; // nothing left to go back to
+			ResurgencePhone.LOG.error("The app {} had to be closed", app, e);
+			ui.click = ui.release = false;
+			go(App.HOME);
+			toast(tr("app_closed"));
+		}
+	}
+
+	private static void paint() {
 		look();
 		ui.begin();
 		wallpaper();
@@ -530,6 +548,7 @@ public final class PhoneUi {
 			case FILM -> film();
 			case GROUP -> groupScreen();
 			case GATHER -> gather();
+			case AUDIO -> audio();
 		}
 		ui.unclip();
 		Fx.draw(ui);
@@ -1687,7 +1706,7 @@ public final class PhoneUi {
 		title(tr("app.settings"), true);
 		Store.Settings s = Store.settings;
 		boolean changed = false;
-		ui.round(8, 46, 144, 7 * 29, 10, PANEL);
+		ui.round(8, 46, 144, 8 * 26, 10, PANEL);
 		if (row(0, "wall", 0xFF2BA7A0, "wallpaper", s.wallpaperPhoto.isEmpty() ? tr("wall." + Math.floorMod(s.wallpaper, walls())) : tr("photo"))) {
 			if (!s.wallpaperPhoto.isEmpty()) s.wallpaperPhoto = "";
 			else s.wallpaper = (Math.floorMod(s.wallpaper, walls()) + 1) % walls();
@@ -1717,6 +1736,11 @@ public final class PhoneUi {
 			s.seasons = !s.seasons;
 			changed = true;
 		}
+		if (row(7, "mic", 0xFFE8743B, "audio", s.microphone.isEmpty() ? tr("audio.system") : s.microphone)) {
+			audioBack = App.SETTINGS;
+			go(App.AUDIO);
+			return;
+		}
 		if (changed) Store.saveSettings();
 		ui.center("Resurgence Phone " + VERSION, 80, 260, 2.2, INK);
 		ui.center(tr("private_note"), 80, 271, 2, DIM);
@@ -1739,15 +1763,104 @@ public final class PhoneUi {
 			.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("");
 
 	static boolean row(int i, String icon, int color, String key, String value) {
-		double y = 46 + i * 29;
-		if (ui.hover(8, y, 144, 29)) ui.round(9, y + 1, 142, 27, 9, HOVER);
-		ui.app(15, y + 6.5, 16, 16, 5, color);
-		ui.icon(icon, 23, y + 14.5, 3.4, WHITE);
-		ui.text(tr("set." + key), 38, y + 7, 2.2, INK);
-		ui.text(ui.trim(value, 96, 2), 38, y + 17.4, 2, DIM);
-		ui.icon("right", 143, y + 14.5, 2, DIM);
+		double y = 46 + i * 26;
+		if (ui.hover(8, y, 144, 26)) ui.round(9, y + 1, 142, 24, 9, HOVER);
+		ui.app(15, y + 5, 16, 16, 5, color);
+		ui.icon(icon, 23, y + 13, 3.4, WHITE);
+		ui.text(tr("set." + key), 38, y + 5.5, 2.2, INK);
+		ui.text(ui.trim(value, 96, 2), 38, y + 15.6, 2, DIM);
+		ui.icon("right", 143, y + 13, 2, DIM);
 		if (i > 0) ui.rect(38, y, 108, 0.4, LINE);
-		return ui.clicked(8, y, 144, 29);
+		return ui.clicked(8, y, 144, 26);
+	}
+
+	private static App audioBack = App.SETTINGS;
+
+	/** Which microphone and speaker the calls use, with a way to try both. */
+	private static void audio() {
+		title(tr("audio.title"), true);
+		Store.Settings s = Store.settings;
+		List<String> mics = Devices.microphones, outs = Devices.speakers;
+		double y = list(44, 296, 150 + (mics.size() + outs.size() + 2) * 19);
+		ui.text(tr("audio.microphone"), 12, y + 2, 2.2, INK);
+		String mic = devices(mics, s.microphone, y += 13);
+		if (mic != null) {
+			s.microphone = mic;
+			Store.saveSettings();
+		}
+		y += (mics.size() + 1) * 19 + 5;
+		boolean on = Devices.test != Devices.Test.OFF;
+		ui.round(8, y, 144, 36, 8, PANEL);
+		double loud = level(Devices.level), gate = level(Devices.QUIET);
+		boolean heard = Devices.level > Devices.QUIET;
+		ui.round(14, y + 7, 78, 6, 3, FIELD);
+		if (on && loud > 0) ui.round(14, y + 7, Math.max(6, 78 * loud), 6, 3, heard ? GREEN : DIM);
+		ui.rect(14 + 78 * gate, y + 5.5, 0.8, 9, INK);
+		if (small(tr(on ? "stop" : "audio.try"), 98, y + 3, 48, on ? RED : accent())) {
+			if (on) Devices.stop();
+			else Devices.listen();
+		}
+		String says = switch (Devices.test) {
+			case OFF -> "audio.hint";
+			case STARTING -> "audio.starting";
+			case LISTENING -> heard ? "audio.heard" : "audio.quiet";
+			case SILENT -> "audio.blocked";
+			case MISSING -> "no_microphone";
+		};
+		ui.text(ui.trim(tr(says), 132, 2), 14, y + 24, 2, Devices.test == Devices.Test.SILENT || Devices.test == Devices.Test.MISSING ? RED : DIM);
+		y += 40;
+		ui.round(8, y, 144, 20, 8, PANEL);
+		ui.text(tr("audio.boost"), 14, y + 6.6, 2, INK);
+		if (small(s.boost + "%", 98, y + 3, 48, FIELD)) {
+			int next = 0;
+			while (next < Devices.BOOST.length && Devices.BOOST[next] <= s.boost) next++;
+			s.boost = Devices.BOOST[next % Devices.BOOST.length];
+			Store.saveSettings();
+		}
+		y += 29;
+		ui.text(tr("audio.speaker"), 12, y + 2, 2.2, INK);
+		String out = devices(outs, s.speaker, y += 13);
+		if (out != null) {
+			s.speaker = out;
+			Store.saveSettings();
+		}
+		y += (outs.size() + 1) * 19 + 5;
+		if (small(tr("audio.play"), 44, y, 72, accent())) Devices.chime();
+		ui.unclip();
+	}
+
+	/** Loudness as the ear feels it, from 0 to 1. */
+	private static double level(double v) {
+		return v < 10 ? 0 : Math.min(1, Math.log10(v / 10) / 3);
+	}
+
+	private static boolean small(String text, double x, double y, double w, int back) {
+		ui.round(x, y, w, 14, 7, back);
+		ui.center(ui.trim(text, w - 6, 2), x + w / 2, y + 4, 2, back == FIELD ? INK : WHITE);
+		return inList(y, 14) && ui.clicked(x, y, w, 14);
+	}
+
+	/** Only what can be seen of the list takes clicks. */
+	private static boolean inList(double y, double h) {
+		return ui.mouseY > 44 && y + h > 44 && y < 296;
+	}
+
+	/** The name just chosen, empty for the choice of the system, or null. */
+	private static String devices(List<String> names, String chosen, double y) {
+		String out = null;
+		ui.round(8, y, 144, (names.size() + 1) * 19, 8, PANEL);
+		boolean gone = !chosen.isEmpty() && !names.contains(chosen);
+		for (int i = 0; i <= names.size(); i++, y += 19) {
+			String name = i == 0 ? "" : names.get(i - 1);
+			boolean on = name.equals(chosen) || gone && i == 0;
+			if (inList(y, 19) && ui.hover(8, y, 144, 19)) ui.round(9, y + 1, 142, 17, 7, HOVER);
+			if (i > 0) ui.rect(14, y, 132, 0.4, LINE);
+			ui.text(ui.trim(i == 0 ? tr("audio.system") : name, 116, 2), 14, y + 6.2, 2, on ? INK : DIM);
+			if (on) ui.disc(142, y + 9.5, 3, accent());
+			else ui.ring(142, y + 9.5, 3, 0.8, DIM);
+			if (inList(y, 19) && ui.clicked(8, y, 144, 19)) out = name;
+		}
+		return out;
 	}
 
 	static void call() {
@@ -1801,7 +1914,12 @@ public final class PhoneUi {
 			CallClient.hangup();
 			return;
 		}
-		if (ui.roundButton("message", 80, 224, 10, GLASS, WHITE)) {
+		if (ui.roundButton("gear", 94, 224, 10, GLASS, WHITE)) {
+			audioBack = App.CALL;
+			go(App.AUDIO);
+			return;
+		}
+		if (ui.roundButton("message", 66, 224, 10, GLASS, WHITE)) {
 			Store.Group g = Store.book.groups.get(CallClient.group);
 			if (g != null) chat(g);
 			else chat(CallClient.peer);

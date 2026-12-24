@@ -293,6 +293,16 @@ public class Pilot implements ClientModInitializer {
 			case "unpost" -> Insta.delete(Insta.feed.getFirst());
 			case "istat" -> say(arg + " reach=" + Insta.reachable + " posts=" + Insta.feed.size() + " out=" + Insta.state.out.size() + " bad=" + Insta.state.unreadable
 					+ (Insta.feed.isEmpty() ? "" : " top=" + Insta.feed.getFirst().event.text + " likes=" + Insta.feed.getFirst().likes.size() + " comments=" + Insta.feed.getFirst().comments.size() + " photo=" + (Insta.photo(Insta.feed.getFirst()) != null)));
+			// the devices of this computer instead of the tone and the counter
+			case "realmic" -> Voice.testMicrophone = null;
+			case "realspk" -> Voice.testSpeaker = null;
+			case "mic" -> Store.settings.microphone = arg;
+			case "speaker" -> Store.settings.speaker = arg;
+			case "boost" -> Store.settings.boost = Integer.parseInt(arg);
+			case "heard" -> {
+				say(arg + " frames=" + heard + " Hz=" + (heard == 0 ? 0 : crossings * 50 / heard) + " test=" + Devices.test + " level=" + (int) Devices.level + " mic=" + Store.settings.microphone + " speaker=" + Store.settings.speaker + " boost=" + Store.settings.boost + " toast=" + PhoneUi.toast);
+				heard = crossings = 0;
+			}
 			case "loss" -> Link.testLoss = Double.parseDouble(arg);
 			case "chat" -> PhoneUi.chat(friend());
 			case "msg" -> PhoneUi.post(friend(), arg, "");

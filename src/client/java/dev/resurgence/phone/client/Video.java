@@ -18,8 +18,7 @@ import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.TargetDataLine;
+import javax.sound.sampled.LineUnavailableException;
 import net.minecraft.client.Minecraft;
 
 /**
@@ -145,23 +144,17 @@ final class Video {
 	}
 
 	private static void listen(Take t) {
-		TargetDataLine line = null;
+		Devices.Microphone line = null;
 		try {
-			byte[] raw = new byte[Voice.FRAME * 2];
-			if (Voice.testMicrophone == null) {
-				line = AudioSystem.getTargetDataLine(Voice.FORMAT);
-				line.open(Voice.FORMAT, raw.length * 8);
-				line.start();
-			}
+			if (Voice.testMicrophone == null) line = Devices.Microphone.open();
 			while (!t.over) {
 				if (line == null) {
 					t.voice.add(Voice.testMicrophone.get());
 					Thread.sleep(20);
 					continue;
 				}
-				if (line.read(raw, 0, raw.length) < raw.length) continue;
 				short[] pcm = new short[Voice.FRAME];
-				for (int i = 0; i < pcm.length; i++) pcm[i] = (short) (raw[i * 2] & 0xFF | raw[i * 2 + 1] << 8);
+				if (!line.read(pcm)) throw new LineUnavailableException("The microphone has gone away");
 				t.voice.add(pcm);
 			}
 		} catch (InterruptedException e) {

@@ -1,12 +1,12 @@
-# Resurgence Phone 4.1.1 · Minecraft Fabric
+# Resurgence Phone 4.1.2 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-4.1.1.jar` | 21 |
-| 26.2 | `resurgence-phone-4.1.1+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-4.1.2.jar` | 21 |
+| 26.2 | `resurgence-phone-4.1.2+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 
@@ -42,6 +42,14 @@ Basta che **uno dei due** incolli il codice, e non serve essere collegati nello 
 - Le **chiamate di gruppo**, voce o video, arrivano a 5 persone. Chi arriva tardi trova il pulsante **Entra**.
 - Chi ha creato il gruppo può aggiungere e togliere persone. Se esce, il gruppo si chiude per tutti.
 - Due persone del gruppo che non sono amiche tra loro parlano solo attraverso il ponte e non vedono l'IP l'una dell'altra. Accanto al nome c'è un **+** per chiedere l'amicizia.
+
+## Microfono e altoparlante
+In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante una chiamata, scegli quali usare. Il cambio vale subito, anche a chiamata iniziata.
+
+- **Prova** mostra quanto è forte la tua voce: se la barra diventa verde gli amici ti sentono. Il suono della prova non viene salvato né mandato a nessuno.
+- Se la barra resta grigia alza **Volume microfono** fino al 500%.
+- "Nessun suono" vuol dire che quel microfono è spento o non è quello giusto: scegline un altro. Se nessuno funziona, su Windows controlla Impostazioni → Privacy e sicurezza → Microfono, e che sia attivo l'accesso per le app desktop.
+- Se il dispositivo scelto non c'è più, il telefono usa quello del sistema.
 
 ## Video
 - Nella **Fotocamera** scegli **VIDEO** e premi il pulsante rosso. Anche con il selfie.
