@@ -19,14 +19,11 @@ public final class PhoneClient implements ClientModInitializer {
 	static final KeyMapping LOWER = new KeyMapping("key.resurgence_phone.lower", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_DOWN, KEYS);
 	static final KeyMapping HIGHER = new KeyMapping("key.resurgence_phone.higher", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UP, KEYS);
 
+	private static boolean started, reminded;
+
 	@Override
 	public void onInitializeClient() {
-		Store.loadSettings();
-		Store.openBook();
-		Games.load();
 		SmoothFont.prepare();
-		Vault.load();
-		Insta.load();
 		KeyBindingHelper.registerKeyBinding(OPEN);
 		KeyBindingHelper.registerKeyBinding(STOW);
 		KeyBindingHelper.registerKeyBinding(LOWER);
@@ -41,9 +38,19 @@ public final class PhoneClient implements ClientModInitializer {
 			PhoneUi.newWorld();
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(PhoneClient::clear));
-		ClientLifecycleEvents.CLIENT_STARTED.register(mc -> Friends.start());
+		ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
+			// only now the game knows who plays
+			Store.loadSettings();
+			Store.openBook();
+			Games.load();
+			Vault.load();
+			Insta.load();
+			Account.load();
+			started = true;
+		});
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
 			Video.finish();
+			Tube.close();
 			Link.bye();
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(PhoneClient::tick);
@@ -105,6 +112,12 @@ public final class PhoneClient implements ClientModInitializer {
 	}
 
 	private static void tick(Minecraft mc) {
+		if (!started) return;
+		Account.tick();
+		if (!Account.open && !reminded && mc.player != null && mc.screen == null && mc.player.tickCount > 100) {
+			reminded = true;
+			mc.gui.setOverlayMessage(net.minecraft.network.chat.Component.literal(PhoneUi.tr("code.remind", name(OPEN))), false);
+		}
 		while (OPEN.consumeClick()) take();
 		while (STOW.consumeClick()) stow();
 		while (LOWER.consumeClick()) PhoneView.lower(1);

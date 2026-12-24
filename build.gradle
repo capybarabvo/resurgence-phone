@@ -104,8 +104,9 @@ tasks.register('prodClient', net.fabricmc.loom.task.prod.ClientProductionRunTask
 	// -PprodSelf=no: the jar of the mod lies in the folder mods of the run, as for a player
 	if (providers.gradleProperty('prodSelf').getOrElse('') == 'no') mods.setFrom(tasks.named('remapTestmodJar'), fileTree(extra))
 	runDir = file(base)
-	jvmArgs.add('-Xmx1800m')
-	programArgs.addAll('--username', 'carla', '--width', '960', '--height', '600')
+	// a home of its own: a test never touches the phone data of who runs it
+	jvmArgs.addAll('-Xmx1800m', "-Duser.home=${file(providers.gradleProperty('prodHome').getOrElse('build/prod-home')).absolutePath}")
+	programArgs.addAll('--username', providers.gradleProperty('prodName').getOrElse('carla'), '--width', '960', '--height', '600')
 }
 dependencies {
 	productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"

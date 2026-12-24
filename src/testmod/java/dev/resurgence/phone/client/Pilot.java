@@ -304,10 +304,11 @@ public class Pilot implements ClientModInitializer {
 				b.append("sent=" + CallClient.framesSent + " shown=" + CallClient.framesShown + " voice=" + heard + " Hz=" + (heard == 0 ? 0 : crossings * 50 / heard));
 				say(b.toString());
 			}
-			case "join-insta" -> say("insta " + Insta.join(file(arg)));
-			case "newspace" -> Insta.create();
+			case "account" -> say(arg + " account=" + Account.ask + " open=" + Account.open + " known=" + Account.known() + " busy=" + Account.busy + " problem=" + Account.problem + " me=" + Friends.myId().substring(0, 8) + " root=" + Store.root());
+			case "enter-code" -> Account.enter(arg);
+			case "report" -> Insta.report(Insta.feed.getFirst());
 			case "nvidium" -> NvidiumHelp.off = arg.equals("off");
-			case "invite" -> write(arg, Insta.invite());
+
 			case "story" -> say("story " + Insta.publish(Store.photo(Store.album().getFirst()), arg, true));
 			case "reel" -> {
 				String film = Store.album().stream().filter(Store::isVideo).findFirst().orElse("");
@@ -322,12 +323,18 @@ public class Pilot implements ClientModInitializer {
 				else Video.stop();
 			}
 			case "model" -> Store.settings.model = arg.equals("classic") ? "" : arg;
+			case "color" -> {
+				Store.settings.back = Integer.parseInt(arg.split(" ")[0], 16);
+				Store.settings.frame = Integer.parseInt(arg.split(" ")[1], 16);
+			}
+			case "use" -> mc.options.keyUse.setDown(arg.equals("on"));
+			case "tube" -> say(arg + " tube=" + Tube.state + " wide=" + Tube.wide() + " covers=" + Tube.covers() + " size=" + Tube.PICTURE.w + "x" + Tube.PICTURE.h + " pictures=" + Tube.PICTURE.count + " typing=" + Tube.typing() + " at=" + System.currentTimeMillis());
 			case "low" -> PhoneView.lower(Integer.parseInt(arg));
 			case "publish" -> say("publish " + Insta.publish(Store.photo(Store.album().getFirst()), arg, false));
 			case "like" -> Insta.like(Insta.feed.getFirst());
 			case "comment" -> Insta.comment(Insta.feed.getFirst(), arg);
 			case "unpost" -> Insta.delete(Insta.feed.getFirst());
-			case "istat" -> say(arg + " reach=" + Insta.reachable + " posts=" + Insta.feed.size() + " out=" + Insta.state.out.size() + " bad=" + Insta.state.unreadable
+			case "istat" -> say(arg + " reach=" + Insta.reachable + " posts=" + Insta.feed.size() + " out=" + Insta.state.out.size()
 					+ (Insta.feed.isEmpty() ? "" : " top=" + Insta.feed.getFirst().event.text + " likes=" + Insta.feed.getFirst().likes.size() + " comments=" + Insta.feed.getFirst().comments.size() + " photo=" + (Insta.photo(Insta.feed.getFirst()) != null)));
 			// the devices of this computer instead of the tone and the counter
 			case "realmic" -> Voice.testMicrophone = null;

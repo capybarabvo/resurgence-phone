@@ -8,23 +8,28 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
+import net.minecraft.client.renderer.item.ItemModelResolver;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.joml.Vector3f;
@@ -44,12 +49,22 @@ public final class PhoneView {
 	/** The player put the phone away during a call. */
 	static boolean stowed;
 	private static float raise, show, dip, low, lowTo;
+	/** 1 when the phone lies on its side, for a wide video. */
+	private static float turn;
 	private static long lastFrame;
 	private static int usingSent;
-	private static String modelSent = "";
-	private static final java.util.Map<String, ItemStack> MODELS = new java.util.HashMap<>();
-	/** Which phone the friends have. */
-	private static final java.util.Map<UUID, String> THEIRS = new java.util.HashMap<>();
+	private static Look lookSent;
+
+	/** Which phone it is and its colours, 0 for the ones it was born with. */
+	record Look(String model, int back, int frame) {
+		static Look mine() {
+			return new Look(Phones.now().key(), Store.settings.back, Store.settings.frame);
+		}
+	}
+
+	private static final java.util.Map<Look, ItemStack> MODELS = new java.util.HashMap<>();
+	/** The phones of the friends. */
+	private static final java.util.Map<UUID, Look> THEIRS = new java.util.HashMap<>();
 	/** Minecraft accounts of the friends who have the phone in hand now, and of those who only hold it while they play. */
 	public static final Set<UUID> USING = new HashSet<>(), HOLDING = new HashSet<>();
 
@@ -71,10 +86,14 @@ public final class PhoneView {
 	/** The phone as it looks from outside: a stick for the game, drawn with the phone's own model. It never leaves this client. */
 	public static ItemStack model(UUID player) {
 		LocalPlayer me = Minecraft.getInstance().player;
-		Phones.Model m = me != null && me.getUUID().equals(player) ? Phones.now() : Phones.of(THEIRS.get(player));
-		return MODELS.computeIfAbsent(m.key(), k -> {
+		Look look = me != null && me.getUUID().equals(player) ? Look.mine() : THEIRS.getOrDefault(player, new Look("", 0, 0));
+		if (MODELS.size() > 200) MODELS.clear();
+		return MODELS.computeIfAbsent(look, k -> {
+			Phones.Model m = Phones.of(k.model);
+			boolean plain = k.back != 0 || k.frame != 0;
 			ItemStack s = new ItemStack(Items.STICK);
-			s.set(DataComponents.ITEM_MODEL, ResurgencePhone.id(k.isEmpty() ? "phone" : "phone_" + k));
+			s.set(DataComponents.ITEM_MODEL, ResurgencePhone.id((m.key().isEmpty() ? "phone" : "phone_" + m.key()) + (plain ? "_plain" : "")));
+			if (plain) s.set(DataComponents.CUSTOM_MODEL_DATA, new net.minecraft.world.item.component.CustomModelData(List.of(), List.of(), List.of(), List.of(m.back(k.back), m.frame(k.frame))));
 			return s;
 		});
 	}
@@ -133,8 +152,8 @@ public final class PhoneView {
 		return me != null && me.getUUID().equals(player) ? usingNow() : HOLDING.contains(player) ? 1 : USING.contains(player) ? 2 : 0;
 	}
 
-	static void using(UUID player, int how, String model) {
-		THEIRS.put(player, model == null ? "" : model);
+	static void using(UUID player, int how, Look look) {
+		THEIRS.put(player, look);
 		USING.remove(player);
 		HOLDING.remove(player);
 		if (how > 0) (how == 1 ? HOLDING : USING).add(player);
@@ -142,16 +161,16 @@ public final class PhoneView {
 
 	static void tick() {
 		int now = usingNow();
-		if (now != usingSent || !modelSent.equals(Store.settings.model)) {
+		if (now != usingSent || !Look.mine().equals(lookSent)) {
 			usingSent = now;
-			modelSent = Store.settings.model;
+			lookSent = Look.mine();
 			Friends.using(now);
 		}
 	}
 
 	static void reset() {
 		stowed = held = false;
-		raise = show = dip = low = lowTo = 0;
+		raise = show = dip = low = lowTo = turn = 0;
 	}
 
 	/** The camera can be held lower, to see the game over the phone and to film from there. */
@@ -181,6 +200,7 @@ public final class PhoneView {
 		float k = 1 - (float) Math.exp(-dt * 14);
 		raise = approach(raise, open() ? 1 : 0, k);
 		show = approach(show, wantsShow() ? 1 : 0, k);
+		turn = approach(turn, PhoneUi.wide() ? 1 : 0, 1 - (float) Math.exp(-dt * 9));
 		if (!lowers()) lowTo = 0;
 		low = approach(low, lowTo, k);
 		// a shield, or food in the left hand: the phone goes down while it is used
@@ -198,9 +218,20 @@ public final class PhoneView {
 		Minecraft mc = Minecraft.getInstance();
 		float fov = mc.gameRenderer.getFov(mc.gameRenderer.getMainCamera(), 1, false);
 		double t = Math.tan(Math.toRadians(fov / 2)) * NEAR;
-		float size = Phones.now().size();
-		double x = nx * t * mc.getWindow().getWidth() / mc.getWindow().getHeight() / size - unfolded() * WIDTH / 2, y = (ny * t + low * LOW) / size;
+		float size = Phones.now().size() * wide(1), a = angle();
+		double wx = nx * t * mc.getWindow().getWidth() / mc.getWindow().getHeight() / size, wy = (ny * t + low * LOW) / size;
+		double x = wx * Math.cos(a) + wy * Math.sin(a) - unfolded() * WIDTH / 2, y = wy * Math.cos(a) - wx * Math.sin(a);
 		return new double[] {(x / WIDTH + 0.5) * Ui.W, (0.5 - y / HEIGHT) * Ui.H};
+	}
+
+	/** How far the phone has turned on its side. */
+	private static float angle() {
+		return (float) Math.PI / 2 * turn * turn * (3 - 2 * turn);
+	}
+
+	/** There is more room for a phone on its side in front of the eyes. */
+	private static float wide(float raised) {
+		return 1 + 0.35F * turn * raised * (1 - unfolded());
 	}
 
 	/** Which hand shows the phone now, or null. */
@@ -231,50 +262,113 @@ public final class PhoneView {
 			pose.popPose();
 		}
 		// keep the whole phone inside narrow windows too
-		float edge = 0.7F * 1.02F * mc.getWindow().getWidth() / mc.getWindow().getHeight() - 0.27F;
-		pose.translate(side * Mth.lerp(r, Mth.clamp(edge, 0.3F, 0.66F), 0), Mth.lerp(r, -0.24F, 0) - drop * 1.3F - low * Mth.lerp(r, LOW_HAND, LOW), Mth.lerp(r, -1.02F, -NEAR));
+		float edge = 0.7F * 1.02F * mc.getWindow().getWidth() / mc.getWindow().getHeight() - 0.27F - 0.14F * turn;
+		pose.translate(side * Mth.lerp(r, Mth.clamp(edge, 0.3F, 0.66F - 0.16F * turn), 0), Mth.lerp(r, -0.24F, 0) - drop * 1.3F - low * Mth.lerp(r, LOW_HAND, LOW), Mth.lerp(r, -1.02F, -NEAR));
 		pose.mulPose(Axis.YP.rotationDegrees(-side * 16 * (1 - r)));
 		pose.mulPose(Axis.ZP.rotationDegrees(-side * 4 * (1 - r)));
 		pose.mulPose(Axis.XP.rotationDegrees(-6 * (1 - r)));
-		float s = Mth.lerp(r, 0.68F, 1) * Phones.now().size();
+		float s = Mth.lerp(r, 0.68F, 1) * Phones.now().size() * wide(r);
 		pose.scale(s, s, s);
+		pose.mulPose(Axis.ZP.rotation(angle()));
 		device(pose, out, light);
 		pose.popPose();
 		return true;
+	}
+
+	/** Where the game itself holds a shield, from the shoulder. */
+	private static void tie(PoseStack pose, HumanoidArm arm) {
+		pose.mulPose(Axis.XP.rotationDegrees(-90));
+		pose.mulPose(Axis.YP.rotationDegrees(180));
+		pose.translate((arm == HumanoidArm.LEFT ? -1 : 1) / 16F, 2 / 16F, -10 / 16F);
+	}
+
+	private static boolean shield(Avatar who) {
+		return who.getItemInHand(InteractionHand.OFF_HAND).is(Items.SHIELD);
+	}
+
+	/** What a player with the phone carries besides it: the shield tied to the arm, or the phone at the belt while the shield is up. */
+	private record Extra(ItemStackRenderState item, boolean right, boolean belt) {}
+
+	private static final RenderStateDataKey<Extra> EXTRA = RenderStateDataKey.create(() -> "resurgence_phone:extra");
+
+	/** Puts the phone in the hand of who is using it. With the shield up the shield has the hand and the phone goes to the belt. */
+	public static void carry(Avatar who, AvatarRenderState state, ItemModelResolver models) {
+		state.setData(EXTRA, null);
+		int using = using(who.getUUID());
+		if (using == 0) return;
+		boolean right = side(who) > 0, busy = who.isUsingItem() && who.getUsedItemHand() == InteractionHand.OFF_HAND;
+		ItemDisplayContext context = right ? ItemDisplayContext.THIRD_PERSON_RIGHT_HAND : ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
+		if (busy || shield(who)) {
+			ItemStackRenderState item = new ItemStackRenderState();
+			models.updateForLiving(item, busy ? model(who.getUUID()) : who.getItemInHand(InteractionHand.OFF_HAND), context, who);
+			state.setData(EXTRA, new Extra(item, right, busy));
+			if (busy) return;
+		}
+		models.updateForLiving(right ? state.rightHandItemState : state.leftHandItemState, model(who.getUUID()), context, who);
+		HumanoidModel.ArmPose pose = using == 1 ? HumanoidModel.ArmPose.ITEM : HumanoidModel.ArmPose.BLOCK;
+		if (right) state.rightArmPose = pose;
+		else state.leftArmPose = pose;
+	}
+
+	public static void extra(ArmedEntityRenderState state, Object model, PoseStack pose, SubmitNodeCollector out, int light) {
+		if (!(state instanceof AvatarRenderState who) || !(model instanceof PlayerModel body)) return;
+		Extra extra = who.getData(EXTRA);
+		if (extra == null) return;
+		HumanoidArm arm = extra.right ? HumanoidArm.RIGHT : HumanoidArm.LEFT;
+		pose.pushPose();
+		if (extra.belt) {
+			body.body.translateAndRotate(pose);
+			pose.translate(extra.right ? -0.29F : 0.29F, 0.72F, 0);
+			pose.mulPose(Axis.YP.rotationDegrees(extra.right ? 90 : -90));
+			pose.mulPose(Axis.ZP.rotationDegrees(180));
+			pose.scale(0.8F, 0.8F, 0.8F);
+		} else {
+			body.translateToHand(who, arm, pose);
+			tie(pose, arm);
+		}
+		extra.item.submit(pose, out, light, OverlayTexture.NO_OVERLAY, state.outlineColor);
+		pose.popPose();
 	}
 
 	private static void device(PoseStack pose, SubmitNodeCollector out, int light) {
 		Phones.Model model = Phones.now();
 		if (!model.fold()) {
 			plate(pose, out, light, model, 0, 0.045F);
-			glass(pose, out, PhoneUi.MAIN, PhoneUi.draws > 0);
+			glass(pose, out, PhoneUi.MAIN, PhoneUi.draws > 0, round(model) - EDGE);
 			return;
 		}
 		// two halves: the left one is behind the other and turns around the hinge when the phone is raised
 		float thin = 0.024F, open = unfolded(), hinge = WIDTH / 2 + SEAM;
 		pose.translate(open * WIDTH / 2, 0, 0);
 		plate(pose, out, light, model, 1, thin);
-		glass(pose, out, PhoneUi.MAIN, PhoneUi.draws > 0);
+		glass(pose, out, PhoneUi.MAIN, PhoneUi.draws > 0, 0);
 		if (open < 0.01F) return;
 		pose.pushPose();
 		pose.translate(-hinge, 0, -thin);
 		pose.mulPose(Axis.YP.rotationDegrees(-180 * (1 - open)));
 		pose.translate(-hinge, 0, thin);
 		plate(pose, out, light, model, -1, thin);
-		glass(pose, out, PhoneUi.SIDE, PhoneUi.sideDrawn);
+		glass(pose, out, PhoneUi.SIDE, PhoneUi.sideDrawn, 0);
 		pose.popPose();
+	}
+
+	private static float round(Phones.Model model) {
+		return model.fold() ? 0.022F : (float) model.corner() * 0.0034F + 0.03F;
 	}
 
 	/** The body around one screen; on the side of the hinge, left for 1 and right for -1, there is no edge. */
 	private static void plate(PoseStack pose, SubmitNodeCollector out, int light, Phones.Model model, int half, float deep) {
-		float bw = (WIDTH + EDGE + (half == 0 ? EDGE : SEAM)) / 2, bh = HEIGHT / 2 + EDGE, round = half == 0 ? (float) model.corner() * 0.0034F + 0.03F : 0.022F;
+		float bw = (WIDTH + EDGE + (half == 0 ? EDGE : SEAM)) / 2, bh = HEIGHT / 2 + EDGE, round = round(model);
+		boolean plain = Store.settings.back != 0 || Store.settings.frame != 0;
+		int back = plain ? 0xFF000000 | model.back(Store.settings.back) : -1, frame = plain ? 0xFF000000 | model.frame(Store.settings.frame) : -1;
 		pose.pushPose();
 		pose.translate(half * (EDGE - SEAM) / 2, 0, 0);
-		out.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(model.texture()), (m, v) -> body(m, v, light, bw, bh, round, deep, half >= 0));
+		out.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(model.texture(plain)), (m, v) -> body(m, v, light, bw, bh, round, deep, half >= 0, back, frame));
 		pose.popPose();
 	}
 
-	private static void glass(PoseStack pose, SubmitNodeCollector out, Ui ui, boolean drawn) {
+	/** The screen and the pictures behind it, cut round like the body so that no corner sticks out. */
+	private static void glass(PoseStack pose, SubmitNodeCollector out, Ui ui, boolean drawn, float round) {
 		float w = WIDTH / 2, h = HEIGHT / 2;
 		List<Ui.Quad> quads = ui.quads;
 		for (int i = 0; i < quads.size(); i++) {
@@ -283,25 +377,49 @@ public final class PhoneView {
 			float x0 = -w + q.x() / Ui.W * WIDTH, x1 = -w + (q.x() + q.w()) / Ui.W * WIDTH;
 			float y0 = h - q.y() / Ui.H * HEIGHT, y1 = h - (q.y() + q.h()) / Ui.H * HEIGHT;
 			out.order(1 + i).submitCustomGeometry(pose, RenderTypes.text(q.texture()),
-					(m, v) -> screen(m, v, x0, y0, x1, y1, z, q.u0(), q.v0(), q.u1(), q.v1()));
+					(m, v) -> screen(m, v, x0, y0, x1, y1, z, q.u0(), q.v0(), q.u1(), q.v1(), round));
 		}
 		if (drawn) {
 			float z = 0.002F + quads.size() * 0.0002F;
-			out.order(2 + quads.size()).submitCustomGeometry(pose, RenderTypes.text(ui.id), (m, v) -> screen(m, v, -w, h, w, -h, z, 0, 0, 1, 1));
+			out.order(2 + quads.size()).submitCustomGeometry(pose, RenderTypes.text(ui.id), (m, v) -> screen(m, v, -w, h, w, -h, z, 0, 0, 1, 1, round));
 		}
 	}
 
-	private static void screen(PoseStack.Pose m, VertexConsumer v, float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1) {
+	/** One picture in horizontal strips; near the top and the bottom they get narrower. */
+	private static void screen(PoseStack.Pose m, VertexConsumer v, float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, float round) {
+		float[] ys = new float[2 * CURVE + 4];
+		int n = 0;
+		ys[n++] = y0;
+		for (int i = 0; i <= 2 * CURVE + 1 && round > 0; i++) {
+			double a = Math.PI / 2 * (i <= CURVE ? CURVE - i : i - CURVE - 1) / CURVE;
+			float y = (HEIGHT / 2 - round + (float) Math.sin(a) * round) * (i <= CURVE ? 1 : -1);
+			if (y < y0 - 1e-5F && y > y1 + 1e-5F) ys[n++] = y;
+		}
+		ys[n++] = y1;
 		int full = LightTexture.FULL_BRIGHT;
-		v.addVertex(m, x0, y1, z).setColor(-1).setUv(u0, v1).setLight(full);
-		v.addVertex(m, x1, y1, z).setColor(-1).setUv(u1, v1).setLight(full);
-		v.addVertex(m, x1, y0, z).setColor(-1).setUv(u1, v0).setLight(full);
-		v.addVertex(m, x0, y0, z).setColor(-1).setUv(u0, v0).setLight(full);
+		for (int i = 0; i + 1 < n; i++) {
+			float top = ys[i], bottom = ys[i + 1], t = half(top, round), b = half(bottom, round);
+			float tl = Math.clamp(x0, -t, t), tr = Math.clamp(x1, -t, t), bl = Math.clamp(x0, -b, b), br = Math.clamp(x1, -b, b);
+			float vt = v0 + (v1 - v0) * (top - y0) / (y1 - y0), vb = v0 + (v1 - v0) * (bottom - y0) / (y1 - y0), k = (u1 - u0) / (x1 - x0);
+			v.addVertex(m, bl, bottom, z).setColor(-1).setUv(u0 + (bl - x0) * k, vb).setLight(full);
+			v.addVertex(m, br, bottom, z).setColor(-1).setUv(u0 + (br - x0) * k, vb).setLight(full);
+			v.addVertex(m, tr, top, z).setColor(-1).setUv(u0 + (tr - x0) * k, vt).setLight(full);
+			v.addVertex(m, tl, top, z).setColor(-1).setUv(u0 + (tl - x0) * k, vt).setLight(full);
+		}
+	}
+
+	/** Pieces of a round corner. */
+	private static final int CURVE = 10;
+
+	/** Half of the width of the glass at this height. */
+	private static float half(float y, float round) {
+		float over = Math.min(round, Math.abs(y) - HEIGHT / 2 + round);
+		return over <= 0 ? WIDTH / 2 : WIDTH / 2 - round + (float) Math.sqrt(round * round - over * over);
 	}
 
 	/** A plate with round corners. Texture: the front on the left half, the back on the right half, the frame in the middle. */
-	private static void body(PoseStack.Pose m, VertexConsumer v, int light, float bw, float bh, float round, float deep, boolean keys) {
-		int steps = 6;
+	private static void body(PoseStack.Pose m, VertexConsumer v, int light, float bw, float bh, float round, float deep, boolean keys, int back, int frame) {
+		int steps = CURVE;
 		// from the lower right corner up: each step gives a strip of the front and back and a piece of the frame on both sides
 		float[] ys = new float[steps * 2 + 2], xs = new float[steps * 2 + 2];
 		for (int i = 0; i <= steps; i++) {
@@ -320,21 +438,30 @@ public final class PhoneView {
 			vertex(m, v, light, 0, 0, 1, x0, y0, 0, r0, v0);
 			vertex(m, v, light, 0, 0, 1, x1, y1, 0, r1, v1);
 			vertex(m, v, light, 0, 0, 1, -x1, y1, 0, l1, v1);
+			color = back;
 			vertex(m, v, light, 0, 0, -1, x0, y0, -deep, 0.53125F + l0, v0);
 			vertex(m, v, light, 0, 0, -1, -x0, y0, -deep, 0.53125F + r0, v0);
 			vertex(m, v, light, 0, 0, -1, -x1, y1, -deep, 0.53125F + r1, v1);
 			vertex(m, v, light, 0, 0, -1, x1, y1, -deep, 0.53125F + l1, v1);
+			color = frame;
 			float nx = y1 - y0, ny = x0 - x1, n = (float) Math.sqrt(nx * nx + ny * ny);
 			face(m, v, light, nx / n, ny / n, 0, x0, y0, 0, x0, y0, -deep, x1, y1, -deep, x1, y1, 0, a, v1, b, v0);
 			face(m, v, light, -nx / n, ny / n, 0, -x0, y0, -deep, -x0, y0, 0, -x1, y1, 0, -x1, y1, -deep, a, v1, b, v0);
+			color = -1;
 		}
+		color = frame;
 		face(m, v, light, 0, 1, 0, -xs[0], bh, 0, xs[0], bh, 0, xs[0], bh, -deep, -xs[0], bh, -deep, a, 0, b, 0.1F);
 		face(m, v, light, 0, -1, 0, -xs[0], -bh, -deep, xs[0], -bh, -deep, xs[0], -bh, 0, -xs[0], -bh, 0, a, 0.9F, b, 1);
 		// the power and volume keys
-		if (!keys) return;
-		key(m, v, light, bw, 0.12F, 0.24F, deep);
-		key(m, v, light, bw, 0.3F, 0.38F, deep);
+		if (keys) {
+			key(m, v, light, bw, 0.12F, 0.24F, deep);
+			key(m, v, light, bw, 0.3F, 0.38F, deep);
+		}
+		color = -1;
 	}
+
+	/** Tint of the next faces. */
+	private static int color = -1;
 
 	private static void key(PoseStack.Pose m, VertexConsumer v, int light, float x, float y0, float y1, float deep) {
 		float z0 = -deep * 0.7F, z1 = -deep * 0.3F, x1 = x + 0.007F, a = 0.485F, b = 0.515F;
@@ -357,6 +484,6 @@ public final class PhoneView {
 	}
 
 	private static void vertex(PoseStack.Pose m, VertexConsumer v, int light, float nx, float ny, float nz, float x, float y, float z, float u, float w) {
-		v.addVertex(m, x, y, z).setColor(-1).setUv(u, w).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(m, nx, ny, nz);
+		v.addVertex(m, x, y, z).setColor(color).setUv(u, w).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(m, nx, ny, nz);
 	}
 }

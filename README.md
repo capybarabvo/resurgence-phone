@@ -3,9 +3,10 @@
 Uno smartphone per **Minecraft 1.21.11 e 26.2 (Fabric)**, solo lato client: il server di gioco non deve installare nulla e non riceve niente.
 
 - Chiamate, videochiamate e messaggi tra amici, anche di gruppo e su server diversi
-- Codici amico senza indirizzo IP, con richiesta da accettare
+- Amici da cercare per nome Minecraft o con un codice senza indirizzo IP, con richiesta da accettare
+- Un codice protegge il telefono di ogni account; i dati restano cambiando modpack
 - Telefono nella mano sinistra mentre si gioca, foto, selfie e video
-- Instacraft, notifiche in alto nello schermo
+- Instacraft pubblico, YouTube nel telefono, notifiche in alto nello schermo
 - Giochi con classifiche tra contatti e duelli: Minecart Surfers, scacchi, tris, forza 4, blackjack, snake e altri
 
 Istruzioni complete: [consegna/LEGGIMI.md](consegna/LEGGIMI.md)
@@ -40,6 +41,7 @@ cd ponte-cloudflare
 npm install
 npx wrangler dev --port 8787   # sul proprio PC
 node test/hub.mjs              # lo controlla
+node test/people.mjs           # account e Instacraft pubblico, solo sul proprio PC
 npx wrangler deploy            # lo mette online
 ```
 

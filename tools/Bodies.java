@@ -9,14 +9,26 @@ import javax.imageio.ImageIO;
 public class Bodies {
 	static final int N = 512;
 	static Graphics2D g;
+	/** Painting the light grey one that gets its colour in the game; how bright the real back is. */
+	static boolean plain;
+	static double light;
+
+	/** Panels and rings keep only how much brighter than the back they are. */
+	static Color shade(Color c) {
+		if (!plain) return c;
+		int v = (int) Math.clamp(lum(c) / light * 205, 40, 250);
+		return new Color(v, v, v);
+	}
+
+	static double lum(Color c) { return c.getRed() * 0.3 + c.getGreen() * 0.59 + c.getBlue() * 0.11; }
 
 	static void rect(double x, double y, double w, double h, double r, Paint c) {
-		g.setPaint(c);
+		g.setPaint(c instanceof Color k ? shade(k) : c);
 		g.fill(new RoundRectangle2D.Double(x, y, w, h, r * 2, r * 2));
 	}
 
 	static void line(double x, double y, double w, double h, double r, Color c, double t) {
-		g.setColor(c);
+		g.setColor(shade(c));
 		g.setStroke(new BasicStroke((float) t));
 		g.draw(new RoundRectangle2D.Double(x, y, w, h, r * 2, r * 2));
 	}
@@ -28,7 +40,7 @@ public class Bodies {
 
 	/** Units of the back: 57 wide, 110 high. */
 	static void lens(double x, double y, double r, Color ring) {
-		disc(x, y, r, ring);
+		disc(x, y, r, shade(ring));
 		disc(x, y, r * 0.86, new Color(0x0B0D12));
 		disc(x, y, r * 0.6, new Color(0x1B2333));
 		disc(x, y, r * 0.36, new Color(0x07080C));
@@ -38,6 +50,14 @@ public class Bodies {
 	static Color c(int rgb) { return new Color(rgb); }
 
 	static void body(String name, int frame, int back, Runnable art) throws Exception {
+		light = lum(c(back));
+		if (!name.isEmpty()) paint("body_" + name, frame, back, art); // the first body was painted by hand
+		plain = true;
+		paint(name.isEmpty() ? "body_plain" : "body_" + name + "_plain", 0xD2D2D2, 0xE4E4E4, art);
+		plain = false;
+	}
+
+	static void paint(String file, int frame, int back, Runnable art) throws Exception {
 		BufferedImage img = new BufferedImage(N, N, BufferedImage.TYPE_INT_ARGB);
 		g = img.createGraphics();
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -53,7 +73,7 @@ public class Bodies {
 		rect(0, 0, 57, 110, 0, new GradientPaint(0, 0, mix(b, Color.WHITE, 0.1), 57, 110, mix(b, Color.BLACK, 0.14)));
 		art.run();
 		g.dispose();
-		ImageIO.write(img, "png", new File("src/main/resources/assets/resurgence_phone/textures/item/body_" + name + ".png"));
+		ImageIO.write(img, "png", new File("src/main/resources/assets/resurgence_phone/textures/item/" + file + ".png"));
 	}
 
 	static Color mix(Color a, Color b, double t) {
@@ -61,6 +81,22 @@ public class Bodies {
 	}
 
 	public static void main(String[] a) throws Exception {
+		body("", 0x6A6E7A, 0x343844, () -> {
+			rect(4, 4, 23, 21, 5, c(0x23262E));
+			lens(10.5, 9.5, 4.1, c(0x9AA0AC));
+			lens(21, 9.5, 4.1, c(0x9AA0AC));
+			lens(10.5, 19, 4.1, c(0x9AA0AC));
+			disc(21, 19, 1.7, c(0xFFF3CF));
+			g.setColor(shade(c(0x7E8494)));
+			g.setStroke(new BasicStroke(1.4F, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+			g.draw(new Arc2D.Double(22.8, 47, 11.4, 11.4, 180, 180, Arc2D.OPEN));
+			Path2D tip = new Path2D.Double();
+			tip.moveTo(34.2, 46);
+			tip.lineTo(31, 51);
+			tip.lineTo(37.4, 51);
+			tip.closePath();
+			g.fill(tip);
+		});
 		body("duo", 0xC9CDD6, 0x27314F, () -> {
 			rect(4, 5, 49, 17, 8.5, c(0x33406A));
 			line(4, 5, 49, 17, 8.5, c(0x55659A), 0.5);
@@ -103,9 +139,12 @@ public class Bodies {
 			rect(5, 43, 47, 60, 7, c(0x7D3347));
 		});
 		Path items = Path.of("src/main/resources/assets/resurgence_phone/items"), models = items.resolveSibling("models").resolve("item");
-		for (String n : new String[] {"duo", "fold", "mini", "ultra", "promax"}) {
-			Files.writeString(items.resolve("phone_" + n + ".json"), "{ \"model\": { \"type\": \"minecraft:model\", \"model\": \"resurgence_phone:item/phone_" + n + "\" } }\n");
-			Files.writeString(models.resolve("phone_" + n + ".json"), "{ \"parent\": \"resurgence_phone:item/phone_hand\", \"textures\": { \"b\": \"resurgence_phone:item/body_" + n + "\", \"particle\": \"resurgence_phone:item/body_" + n + "\" } }\n");
+		String tint = "{ \"type\": \"minecraft:custom_model_data\", \"index\": %d, \"default\": 16777215 }", tints = ", \"tints\": [" + tint.formatted(0) + ", " + tint.formatted(1) + "]";
+		for (String n : new String[] {"", "_duo", "_fold", "_mini", "_ultra", "_promax"}) for (String p : new String[] {"", "_plain"}) {
+			if ((n + p).isEmpty()) continue;
+			String m = n + p, t = p.isEmpty() ? "" : tints;
+			Files.writeString(items.resolve("phone" + m + ".json"), "{ \"model\": { \"type\": \"minecraft:model\", \"model\": \"resurgence_phone:item/phone" + m + "\"" + t + " } }\n");
+			Files.writeString(models.resolve("phone" + m + ".json"), "{ \"parent\": \"resurgence_phone:item/phone_hand\", \"textures\": { \"b\": \"resurgence_phone:item/body" + m + "\", \"particle\": \"resurgence_phone:item/body" + m + "\" } }\n");
 		}
 	}
 }

@@ -57,6 +57,8 @@ public final class Store {
 		public String skipped = "";
 		/** Which phone it is, see {@link Phones}. */
 		public String model = "";
+		/** Colours of its back and frame, 0 for the ones of the model. */
+		public int back, frame;
 	}
 
 	public static final class Message {
@@ -126,9 +128,110 @@ public final class Store {
 
 	private static Path root;
 
+	/** The data of this Minecraft account, the same for every version and modpack on this computer. Asked only after the game has started. */
+	// shortcut: two games open together with the same account overwrite each other's files, add a lock if that becomes common
 	static Path root() {
-		if (root == null) root = moveIn(FabricLoader.getInstance().getGameDir());
+		if (root == null) {
+			Path old = moveIn(FabricLoader.getInstance().getGameDir());
+			UUID player = Minecraft.getInstance().getUser().getProfileId();
+			try {
+				root = bringIn(old, Path.of(System.getProperty("user.home"), ".resurgence-phone", "players"), player);
+			} catch (IOException | RuntimeException e) {
+				ResurgencePhone.LOG.error("Cannot use the shared folder, the data stay in the folder of the game", e);
+				root = old;
+			}
+		}
 		return root;
+	}
+
+	/** The folder of this installation of the game, for what cannot be shared. */
+	static Path here() {
+		return FabricLoader.getInstance().getGameDir().resolve("resurgence-phone");
+	}
+
+	/** Which folders of games were already read, and for which account: an identity never goes to a second one. */
+	private static final class Folders {
+		Map<String, String> read = new LinkedHashMap<>();
+	}
+
+	/** Copies the data of one installation into the shared folder, the first time, or adds them to what is there. The old folder stays as it was. */
+	static Path bringIn(Path old, Path players, UUID player) throws IOException {
+		Path mine = players.resolve(player.toString()), list = players.resolve("folders.json");
+		Files.createDirectories(mine);
+		String here = old.toAbsolutePath().normalize().toString();
+		Folders folders = read(list, Folders.class, new Folders());
+		if (folders.read.containsKey(here) || !Files.isRegularFile(old.resolve("identity.json"))) return mine;
+		if (!Files.exists(mine.resolve("identity.json"))) {
+			try (var files = Files.list(old)) {
+				for (Path p : (Iterable<Path>) files::iterator) {
+					String n = p.getFileName().toString();
+					if (n.endsWith(".json") && !n.equals("identity.json") && !n.equals("instacraft.json")) Files.copy(p, mine.resolve(n), StandardCopyOption.REPLACE_EXISTING);
+				}
+			}
+			// last: with it the copy is complete, without it the next start does it again
+			Path half = mine.resolve("identity.json.part");
+			Files.copy(old.resolve("identity.json"), half, StandardCopyOption.REPLACE_EXISTING);
+			Files.move(half, mine.resolve("identity.json"), StandardCopyOption.REPLACE_EXISTING);
+		} else {
+			merge(old, mine);
+		}
+		folders.read.put(here, player.toString());
+		write(list, folders);
+		IO.execute(() -> {
+			for (String dir : List.of("photos", "videos")) pictures(old.resolve(dir), mine.resolve(dir));
+			Minecraft.getInstance().execute(() -> {
+				album = null;
+				ON_DISK.clear();
+				THUMBS.clear();
+				PhoneUi.dirty();
+			});
+		});
+		ResurgencePhone.LOG.info("The data of this phone are now in the folder of the player");
+		return mine;
+	}
+
+	private static void pictures(Path from, Path to) {
+		if (!Files.isDirectory(from)) return;
+		try (var files = Files.list(from)) {
+			Files.createDirectories(to);
+			for (Path p : (Iterable<Path>) files::iterator) {
+				Path target = to.resolve(p.getFileName().toString());
+				if (Files.isRegularFile(p) && !Files.exists(target)) Files.copy(p, target);
+			}
+		} catch (IOException | java.io.UncheckedIOException e) {
+			ResurgencePhone.LOG.warn("Cannot copy the pictures", e);
+		}
+	}
+
+	/** A second installation had a phone of its own: its friends know another key, so they are asked again. */
+	private static void merge(Path old, Path mine) {
+		Book there = read(old.resolve("book.json"), Book.class, new Book());
+		Book here = read(mine.resolve("book.json"), Book.class, new Book());
+		askAgain(here, there.contacts);
+		write(mine.resolve("book.json"), here);
+		Games.State a = read(mine.resolve("games.json"), Games.State.class, new Games.State()), b = read(old.resolve("games.json"), Games.State.class, new Games.State());
+		b.best.forEach((game, score) -> a.best.merge(game, score, Math::max));
+		write(mine.resolve("games.json"), a);
+	}
+
+	static void askAgain(Map<String, Contact> friends) {
+		askAgain(book, friends);
+	}
+
+	private static void askAgain(Book to, Map<String, Contact> friends) {
+		friends.forEach((id, c) -> {
+			Contact known = to.contacts.get(id);
+			if (known != null) {
+				if (known.messages.isEmpty()) known.messages = c.messages;
+			} else if (!c.key.isEmpty() && !to.asked.containsKey(id)) {
+				Member m = new Member();
+				m.name = c.name;
+				m.key = c.key;
+				m.game = c.game;
+				m.time = System.currentTimeMillis();
+				to.asked.put(id, m);
+			}
+		});
 	}
 
 	/** The mod was called Echofono before: brings identity, friends and photos along and leaves the old folder untouched. */

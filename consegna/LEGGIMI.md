@@ -1,12 +1,12 @@
-# Resurgence Phone 4.3.0 · Minecraft Fabric
+# Resurgence Phone 4.4.0 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-4.3.0.jar` | 21 |
-| 26.2 | `resurgence-phone-4.3.0+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-4.4.0.jar` | 21 |
+| 26.2 | `resurgence-phone-4.4.0+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 
@@ -23,7 +23,27 @@ Serve solo a chi usa il telefono. Il server Minecraft non deve installare nulla 
 - Per girarti col telefono aperto **tieni premuto il tasto destro** e muovi il mouse. Va bene anche il sinistro, sull'immagine della fotocamera o fuori dal telefono.
 - Un clic destro senza muovere il mouse torna indietro.
 
-## Modelli di telefono
+## Il codice
+La prima volta che apri il telefono scegli un **codice** di 6-12 cifre. Poi il telefono te lo chiede **una volta ogni volta che avvii Minecraft**, alla prima apertura.
+
+- Serve perché con un account craccato chiunque può mettersi il tuo nome: senza il codice non entra nel tuo telefono.
+- **Finché non lo metti non arrivano messaggi e chiamate.**
+- Dopo 5 errori il ponte blocca i tentativi per un quarto d'ora.
+- **Se lo perdi non si può recuperare**, nemmeno chiedendo a noi. Si cambia in **Impostazioni → Codice di sblocco**.
+- Il primo che usa il telefono con un account ne sceglie il codice: apritelo presto, soprattutto con gli account craccati.
+
+## I tuoi dati
+Amici, messaggi, foto, video, record e impostazioni stanno nella cartella `.resurgence-phone\players` del tuo utente di Windows, una per account. **Cambiando modpack o versione di Minecraft ritrovi tutto.** La prima volta i dati del modpack vengono copiati lì; quelli vecchi restano dov'erano.
+
+- Se avevi il telefono in due modpack, foto e record si uniscono. Agli amici che c'erano solo nel secondo parte una nuova richiesta.
+- Su un altro PC, con lo stesso account e il codice giusto, tornano amici e gruppi. Messaggi e foto restano sul PC di prima.
+- Non aprire due Minecraft insieme con lo stesso account: uno può sovrascrivere i dati dell'altro.
+
+## Scudo
+Con uno scudo nella mano sinistra, da fuori si vedono sia lo scudo al suo posto sia il telefono in mano. Quando alzi lo scudo il telefono si toglie e finisce alla cintura. Vale anche per gli amici con la mod, se siete collegati.
+
+## Modelli e colori
+In **Impostazioni → Colore telefono** cambi il colore del retro e del bordo. Lo vedono anche gli amici collegati.
 In **Impostazioni → Modello** scegli fra Resurgence Phone, iPhone Duo, Galaxy Z Fold7, iPhone 13 mini, Galaxy S26 Ultra e iPhone 18 Pro Max.
 I due pieghevoli si aprono quando li alzi: a sinistra trovi ora, notifiche, amici in linea e quattro app.
 
@@ -39,6 +59,11 @@ La versione scaricata prende il posto di quella vecchia quando chiudi Minecraft.
 Se la mod non è un normale file nella cartella `mods`, **Scarica** apre il download nel browser.
 
 ## Aggiungere un amico
+Apri **Aggiungi**, scrivi il **nome Minecraft** e premi il **+**: all'altro arriva la richiesta. Trovi chi ha aperto almeno una volta il telefono con la 4.4.
+Se nella richiesta il nome ha **(?)**, non viene dall'account che ha quel nome: probabilmente è qualcun altro.
+
+Oppure con il codice amico, che funziona anche con le versioni prima:
+
 1. Apri **Aggiungi** e premi **Copia il mio codice**.
 2. Mandalo al tuo amico. Lui apre **Aggiungi** e preme **Incolla un codice**.
 3. A te arriva la richiesta con il suo nome: premi la spunta verde per accettare.
@@ -114,37 +139,36 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - Per sfide e classifiche dovete avere **entrambi** almeno la 3.0, per la classifica di Minecart Surfers la 3.1. Con chi ha la 2.x funzionano solo chiamate e messaggi.
 
 ## Interfaccia
-- L'app **BatixVen** apre il canale YouTube nel browser.
+- L'app **BatixVen** apre il canale YouTube dentro il telefono e guardi i video da lì. Rimetti il telefono in mano mentre un video va e si gira in orizzontale. Serve Chrome, Edge o Brave installato, altrimenti si apre nel browser. Il volume segue quello principale di Minecraft.
 - La home ha due pagine: rotella del mouse, trascinamento o clic sui puntini.
 - Clicca la barra in alto per le notifiche e gli interruttori rapidi, la linea in basso per tornare alla home.
 - In **Impostazioni** scegli tema chiaro o scuro, sfondo e colore. Come sfondo va bene anche una tua foto.
 - In **Chiamate** c'è un tastierino: scrivi il nome di un amico coi tasti, come sui vecchi telefoni.
 
 ## Schermo del telefono
-- **Registrare:** clicca in alto nella barra dello stato e premi **Registra schermo**. Il punto rosso in alto la ferma. Il video va nell'Album, con la tua voce e quella di chi è in chiamata.
-- **Condividere:** durante una chiamata premi il pulsante con lo schermo e la freccia. Gli altri vedono il tuo telefono al posto della fotocamera, notifiche comprese, finché non lo ripremi.
+- **Registrare:** **Impostazioni → Registra schermo**, oppure clicca in alto nella barra dello stato e premi **Registra schermo**. Il punto rosso in alto la ferma. Il video va nell'Album, con la tua voce e quella di chi è in chiamata.
+- **Condividere:** durante una chiamata premi il pulsante con lo schermo e la freccia, o **Impostazioni → Condividi schermo**. Gli altri vedono il tuo telefono al posto della fotocamera, notifiche comprese, finché non lo ripremi.
 - Dei pieghevoli si registra e si condivide solo lo schermo di destra.
 
 ## Instacraft
-1. Uno di voi apre **Instacraft** e preme **Crea il tuo Instacraft**.
-2. Tocca l'icona del profilo, preme **Copia invito** e lo manda agli amici.
-3. Gli amici aprono **Instacraft** e premono **Incolla invito o link**.
+**Tutti quelli che hanno la mod vedono i post di tutti, amici o no.** Non serve più creare un gruppo né mandare inviti.
 
-- Post, commenti e foto sono cifrati: il ponte non può leggerli.
-- Chi ha l'invito può leggere e pubblicare. Non si può togliere una singola persona: per farlo serve un gruppo nuovo.
+- I post sono pubblici e non cifrati, con il tuo nome Minecraft: non pubblicare cose private.
+- Il cestino elimina un tuo post. La **bandierina**, premuta due volte, segnala quello di un altro: a te sparisce subito, e dopo 3 segnalazioni di persone diverse sparisce per tutti.
+- Il ponte tiene gli ultimi 6000 fra post, commenti, mi piace e simili.
+- I vecchi gruppi privati restano fra chi ha ancora la 4.3 e non diventano pubblici.
 - In alto ci sono le **storie**, che durano 24 ore. Il **+** sul tuo cerchio ne aggiunge una, il **+** in alto a sinistra fa un post.
 - Foto e **video** si scelgono dall'Album. Di un video si pubblicano i primi 30 secondi.
-- Premi **Segui** su un amico. Toccando **Per te** passi ai soli **Seguiti**. Il cuore in alto mostra mi piace, commenti e nuovi follower.
+- Premi **Segui** su una persona. Toccando **Per te** passi ai soli **Seguiti**. Il cuore in alto mostra mi piace, commenti e nuovi follower.
 - In basso: casa, Reel (solo video, si scorre con la rotella), messaggi, ricerca e profilo.
-- Chi ha una versione prima della 4.3 vede dei video solo la copertina e non vede le storie.
-- Se usavi già il programma `instacraft-ponte.jar` sul PC, continua a funzionare. Per i gruppi nuovi non serve più.
 
 ## Il ponte
 È un programma in Rust acceso su Cloudflare, nel tuo account gratuito.
 Indirizzo: `resurgence-phone.resurgence-phone-ponte.workers.dev`, già scritto nella mod: non devi configurare nulla.
  Porta le richieste di amicizia, fa da scorta quando il collegamento diretto non riesce e conserva Instacraft.
 
-- Non può leggere messaggi, voce, video o foto: sono cifrati da un telefono all'altro. Può vedere gli IP di chi si collega, quali telefoni si parlano e quanto.
+- Tiene il nome e l'id Minecraft di chi usa il telefono, per la ricerca. Il codice non gli arriva mai; la copia dei tuoi amici che conserva è cifrata con quello.
+- Non può leggere messaggi, chiamate e foto delle chat: sono cifrati da un telefono all'altro. Può vedere gli IP di chi si collega, quali telefoni si parlano e quanto.
 - Se si spegne o finisce il limite gratuito del giorno, gli amici già collegati direttamente continuano a chiamarsi e scriversi. Si fermano richieste nuove, Instacraft e chi passa dal ponte.
 - Il codice è nella cartella `ponte-cloudflare`. Per aggiornarlo: `npx wrangler deploy` da quella cartella.
 

@@ -1,0 +1,1 @@
+{ "parent": "resurgence_phone:item/phone_hand", "textures": { "b": "resurgence_phone:item/body_fold_plain", "particle": "resurgence_phone:item/body_fold_plain" } }

@@ -1,0 +1,1 @@
+{ "model": { "type": "minecraft:model", "model": "resurgence_phone:item/phone_ultra_plain", "tints": [{ "type": "minecraft:custom_model_data", "index": 0, "default": 16777215 }, { "type": "minecraft:custom_model_data", "index": 1, "default": 16777215 }] } }

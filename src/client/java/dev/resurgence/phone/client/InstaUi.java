@@ -16,7 +16,7 @@ final class InstaUi {
 	static String draft = "";
 	/** The next picture goes in the story instead of the posts. */
 	static boolean asStory;
-	private static boolean leaveAsked, onlyFollowed;
+	private static boolean onlyFollowed;
 	private static String deleteAsked = "";
 	/** The post whose video is on the screen, and if its file has been opened. */
 	private static String playing = "";
@@ -28,11 +28,6 @@ final class InstaUi {
 	private static long taleSince;
 
 	static void feed() {
-		if (!Insta.joined()) {
-			title("Instacraft", true);
-			setup();
-			return;
-		}
 		ui.icon("plus", 14, 29, 4, INK);
 		if (ui.clicked(4, 18, 22, 22)) {
 			choose(false);
@@ -64,7 +59,7 @@ final class InstaUi {
 		double y = list(top, BOTTOM, total);
 		if (y + 52 > top && stories(y)) return;
 		y += 52;
-		if (all.isEmpty()) ui.center(ui.trim(tr(Insta.state.unreadable > 0 ? "insta.wrong_group" : onlyFollowed ? "insta.none_followed" : "insta.none"), 150, 2), 80, 160, 2, DIM);
+		if (all.isEmpty()) ui.center(ui.trim(tr(onlyFollowed ? "insta.none_followed" : "insta.none"), 150, 2), 80, 160, 2, DIM);
 		for (Insta.Post p : all) {
 			double h = height(p);
 			if (y + h > top && y < BOTTOM) {
@@ -229,7 +224,7 @@ final class InstaUi {
 		ui.icon("message", 51, a, 3, INK);
 		ui.text("" + p.comments.size(), 59, a - 2.5, 2, INK);
 		boolean comments = ui.clicked(42, a - 9, 34, 18);
-		if (mine) trash(p, 146, a, INK);
+		trash(p, 146, a, INK);
 		double t = y + 212;
 		for (String s : caption(p)) {
 			ui.text(s, 9, t, 2, INK);
@@ -246,13 +241,17 @@ final class InstaUi {
 		go(App.ICOMMENTS);
 	}
 
-	/** Two clicks on the bin delete the post. */
+	/** Two clicks: the bin deletes our post, the flag reports the one of somebody else. */
 	private static void trash(Insta.Post p, double x, double y, int ink) {
 		boolean asked = deleteAsked.equals(p.event.id);
-		ui.icon("trash", x, y, 3, asked ? RED : ink);
+		boolean mine = p.event.author.equals(Insta.me());
+		ui.icon(mine ? "trash" : "flag", x, y, 3, asked ? RED : ink);
 		if (!ui.clicked(x - 10, y - 9, 20, 18)) return;
-		if (asked) Insta.delete(p);
-		else toast(tr("press_again"));
+		if (asked && mine) Insta.delete(p);
+		else if (asked) {
+			Insta.report(p);
+			toast(tr("insta.reported"));
+		} else toast(tr(mine ? "press_again" : "insta.report_again"));
 		deleteAsked = p.event.id;
 	}
 
@@ -330,7 +329,7 @@ final class InstaUi {
 			discuss(p);
 			return;
 		}
-		if (mine) trash(p, 146, 246, WHITE);
+		trash(p, 146, 246, WHITE);
 		if (ui.clicked(6, 234, 70, 20)) {
 			visit(p.event.author);
 			return;
@@ -339,7 +338,7 @@ final class InstaUi {
 		nav(1);
 	}
 
-	/** Everybody of the group, and all the posts. */
+	/** Everybody who did something here, and all the posts. */
 	static void search() {
 		ui.round(8, 20, 144, 18, 8, FIELD);
 		ui.icon("search", 18, 29, 2.4, DIM);
@@ -464,6 +463,7 @@ final class InstaUi {
 		else {
 			ui.icon("heart", 146, 294, 4, p.likes.contains(Insta.me()) ? PINK : WHITE);
 			if (ui.clicked(136, 284, 20, 20)) Insta.like(p);
+			trash(p, 128, 31, WHITE);
 		}
 		if (ui.clicked(138, 21, 20, 20)) {
 			go(App.INSTA);
@@ -489,23 +489,6 @@ final class InstaUi {
 		go(App.INSTA);
 	}
 
-	private static void setup() {
-		ui.icon("insta", 80, 78, 8, PINK);
-		double y = 108;
-		for (String s : ui.wrap(tr("insta.setup"), 140, 2)) {
-			ui.center(s, 80, y, 2, INK);
-			y += 9;
-		}
-		if (button(tr("insta.create"), 80, 214, 120, PINK)) {
-			Insta.create();
-			Minecraft.getInstance().keyboardHandler.setClipboard(Insta.invite());
-			toast(tr("insta.created"));
-		} else if (button(tr("insta.paste"), 80, 238, 120, accent())) {
-			if (Insta.join(Minecraft.getInstance().keyboardHandler.getClipboard())) toast(tr("insta.joined"));
-			else toast(tr("insta.bad_invite"));
-		}
-	}
-
 	private static void choose(boolean story) {
 		asStory = story;
 		pickForChat = false;
@@ -529,7 +512,8 @@ final class InstaUi {
 		List<String> lines = ui.wrap(draft, 132, 2);
 		for (int i = Math.max(0, lines.size() - 6); i < lines.size(); i++) ui.text(lines.get(i), 14, 185 + (i - Math.max(0, lines.size() - 6)) * 9, 2, INK);
 		if (draft.isEmpty()) ui.text(tr("insta.caption"), 14, 185, 2, DIM);
-		if (button(tr("insta.publish"), 80, 266, 100, PINK)) publish(photo);
+		ui.center(ui.trim(tr("insta.everybody"), 150, 2), 80, 246, 2, DIM);
+		if (button(tr("insta.publish"), 80, 268, 100, PINK)) publish(photo);
 	}
 
 	static void publish(String photo) {
@@ -618,24 +602,8 @@ final class InstaUi {
 			ui.center("" + numbers[i], 63 + i * 38, 54, 3.4, INK);
 			ui.center(ui.trim(tr(names[i]), 37, 1.9), 63 + i * 38, 67, 1.9, DIM);
 		}
-		double top = 104;
-		if (mine) {
-			if (button(tr("insta.invite"), 48, 93, 80, 0xFF4A4D57)) {
-				mc.keyboardHandler.setClipboard(Insta.invite());
-				toast(tr("insta.invite_copied"));
-			}
-			if (button(tr(leaveAsked ? "insta.sure" : "insta.leave"), 126, 93, 60, leaveAsked ? RED : 0xFF4A4D57)) {
-				if (leaveAsked) {
-					Insta.leave();
-					leaveAsked = false;
-					go(App.INSTA);
-					return;
-				}
-				leaveAsked = true;
-			}
-		} else {
-			follow(profile, 8, 86, 144, false);
-		}
+		double top = mine ? 86 : 104;
+		if (!mine) follow(profile, 8, 86, 144, false);
 		double y0 = list(top, BOTTOM, (all.size() + 2) / 3 * 53 + 4);
 		if (grid(all, y0, top)) return;
 		ui.unclip();
@@ -643,7 +611,6 @@ final class InstaUi {
 	}
 
 	static void reset() {
-		leaveAsked = false;
 		deleteAsked = "";
 		if (app == App.IACTIVITY) activityOpen = true;
 		else if (activityOpen) {

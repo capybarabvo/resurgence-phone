@@ -232,9 +232,6 @@ fn proven(secret: &StaticSecret, public: &PublicKey, data: &[u8]) -> Option<Key>
     (shared.was_contributory() && mac.verify_slice(&data[33..65]).is_ok()).then_some(key)
 }
 
-fn now() -> i64 {
-    Date::now().as_millis() as i64
-}
 
 fn packet(out: &mut Vec<u8>, kind: u8, from: &Key, body: &[u8]) {
     out.clear();

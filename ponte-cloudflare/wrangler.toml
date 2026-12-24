@@ -17,8 +17,13 @@ command = "worker-build --release"
 bindings = [
   { name = "HUB", class_name = "Hub" },
   { name = "SPACE", class_name = "Space" },
+  { name = "PEOPLE", class_name = "People" },
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Hub", "Space"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["People"]

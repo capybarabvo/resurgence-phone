@@ -34,6 +34,8 @@ final class Friends implements Link.Listener {
 	/** The readable part of every packet; each kind uses the fields it needs. */
 	static final class Head {
 		String id, text, name, game, call, group, model;
+		/** Colours of the phone. */
+		int back, frame;
 		int phone;
 		long time;
 		boolean flag;
@@ -41,12 +43,18 @@ final class Friends implements Link.Listener {
 		int rules, minutes, add, left;
 	}
 
-	static void start() {
-		if (!Store.book.contacts.isEmpty() || Store.settings.codeGiven || !Store.book.asked.isEmpty()) open();
+	private static void dress(Head h) {
+		h.model = Store.settings.model;
+		h.back = Store.settings.back;
+		h.frame = Store.settings.frame;
 	}
 
+	/** After the code of the phone: from here on the friends can reach us. */
 	static void open() {
 		if (Link.started()) return;
+		// data brought from another modpack can have this very phone among its friends
+		Store.book.contacts.remove(myId());
+		Store.book.asked.remove(myId());
 		Link.start(new Friends());
 		Store.book.contacts.values().forEach(c -> Link.add(Vault.unb64(c.key), c.places, false, true));
 		Store.book.groups.values().forEach(Friends::meet);
@@ -167,6 +175,13 @@ final class Friends implements Link.Listener {
 					m.time = System.currentTimeMillis();
 					Store.book.asking.put(id, m);
 					Store.saveBook();
+					// the name in a request is only what they say: the bridge knows whose it is
+					Account.find(m.name, found -> {
+						if (found == null || found.stream().noneMatch(p -> p.name().equalsIgnoreCase(m.name) && !p.link().equals(java.util.HexFormat.of().formatHex(from)))) return;
+						m.name += " (?)";
+						Store.saveBook();
+						PhoneUi.toast(PhoneUi.tr("ask.fake", m.name));
+					});
 					PhoneUi.note(new PhoneUi.Note("plus", 0xFF2BA7A0, m.name, PhoneUi.tr("ask.note"), PhoneUi.App.ADD, null, "ask:" + id));
 					CallClient.play(net.minecraft.sounds.SoundEvents.SCULK_CLICKING, 1.3F);
 				}
@@ -214,6 +229,7 @@ final class Friends implements Link.Listener {
 
 	/** Asks somebody to become a friend; without the bridge it leaves as soon as that is back. */
 	static void ask(String id, Store.Member who) {
+		if (id.equals(myId())) return;
 		if (Store.book.asking.containsKey(id)) {
 			accept(id);
 			return;
@@ -233,7 +249,7 @@ final class Friends implements Link.Listener {
 		Store.Contact c = Store.book.contacts.remove(id.toString());
 		if (c != null) part(id, c.key);
 		Games.forget(id);
-		if (c != null && c.game != null) PhoneView.using(c.game, 0, null);
+		if (c != null && c.game != null) PhoneView.using(c.game, 0, new PhoneView.Look("", 0, 0));
 		Store.saveBook();
 	}
 
@@ -267,7 +283,7 @@ final class Friends implements Link.Listener {
 		Head h = new Head();
 		h.flag = now > 0;
 		h.time = now;
-		h.model = Store.settings.model;
+		dress(h);
 		for (String id : Store.book.contacts.keySet()) Link.send(UUID.fromString(id), pack(USING, h, new byte[0]));
 	}
 
@@ -498,7 +514,7 @@ final class Friends implements Link.Listener {
 				h.game = Minecraft.getInstance().getUser().getProfileId().toString();
 				h.time = c == null ? 0 : PhoneView.usingNow();
 				h.flag = h.time > 0;
-				h.model = Store.settings.model;
+				dress(h);
 				h.phone = PHONE;
 				Link.send(friend, pack(PROFILE, h, new byte[0]));
 				if (c != null) for (Store.Message m : c.messages) if (m.mine && (m.status == 1 || m.status == 3)) deliver(friend, m);
@@ -508,7 +524,7 @@ final class Friends implements Link.Listener {
 					for (Store.Message m : g.messages) if (m.missing != null && m.missing.contains(friend.toString()) && m.status != 2) deliver(g, m, friend);
 				}
 			} else if (c != null && c.game != null) {
-				PhoneView.using(c.game, 0, null);
+				PhoneView.using(c.game, 0, new PhoneView.Look("", 0, 0));
 			}
 			CallClient.onLink(friend, online);
 			if (online && c != null) Games.onLink(friend);
@@ -620,7 +636,7 @@ final class Friends implements Link.Listener {
 				c.phone = h.phone;
 				try {
 					c.game = UUID.fromString(h.game);
-					PhoneView.using(c.game, !h.flag ? 0 : h.time == 1 ? 1 : 2, h.model);
+					PhoneView.using(c.game, !h.flag ? 0 : h.time == 1 ? 1 : 2, new PhoneView.Look(h.model == null ? "" : h.model, h.back & 0xFFFFFF, h.frame & 0xFFFFFF));
 				} catch (RuntimeException e) {
 					c.game = null;
 				}
@@ -649,7 +665,7 @@ final class Friends implements Link.Listener {
 			}
 			case USING -> {
 				if (c.game == null) return;
-				PhoneView.using(c.game, !h.flag ? 0 : h.time == 1 ? 1 : 2, h.model);
+				PhoneView.using(c.game, !h.flag ? 0 : h.time == 1 ? 1 : 2, new PhoneView.Look(h.model == null ? "" : h.model, h.back & 0xFFFFFF, h.frame & 0xFFFFFF));
 			}
 			case GAME -> {
 				List<Integer> moves = new ArrayList<>();

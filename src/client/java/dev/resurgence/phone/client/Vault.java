@@ -37,9 +37,14 @@ final class Vault {
 
 	static PrivateKey linkKey, signKey;
 	static byte[] linkPublic, signPublic;
+	static Identity identity;
 
 	static void load() {
-		Identity id = Store.readIdentity();
+		use(Store.readIdentity());
+	}
+
+	/** Null makes a new one. */
+	static void use(Identity id) {
 		try {
 			if (id == null || id.linkPrivate == null) {
 				id = new Identity();
@@ -54,6 +59,7 @@ final class Vault {
 			signKey = KeyFactory.getInstance("Ed25519").generatePrivate(new PKCS8EncodedKeySpec(unb64(id.signPrivate)));
 			linkPublic = unb64(id.linkPublic);
 			signPublic = unb64(id.signPublic);
+			identity = id;
 		} catch (GeneralSecurityException e) {
 			throw new IllegalStateException("Resurgence Phone cannot prepare its keys", e);
 		}

@@ -16,7 +16,7 @@
     8.6
    ],
    "faces": {
-    "south": {
+    "south": { "tintindex": 0,
      "uv": [
       8.5,
       0,
@@ -34,7 +34,7 @@
      ],
      "texture": "#b"
     },
-    "east": {
+    "east": { "tintindex": 1,
      "uv": [
       7.55,
       0,
@@ -43,7 +43,7 @@
      ],
      "texture": "#b"
     },
-    "west": {
+    "west": { "tintindex": 1,
      "uv": [
       7.55,
       0,
@@ -52,7 +52,7 @@
      ],
      "texture": "#b"
     },
-    "up": {
+    "up": { "tintindex": 1,
      "uv": [
       7.55,
       0,
@@ -61,7 +61,7 @@
      ],
      "texture": "#b"
     },
-    "down": {
+    "down": { "tintindex": 1,
      "uv": [
       7.55,
       8,

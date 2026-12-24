@@ -124,7 +124,8 @@ final class Updates {
 		PhoneUi.dirty();
 		byte[] data = get(path(), jar.size);
 		if (!HexFormat.of().formatHex(Vault.sha(data)).equals(jar.sha256)) throw new IOException("The file is not the one that was signed");
-		Path to = Store.root().resolve("update.jar");
+		Path to = Store.here().resolve("update.jar");
+		Files.createDirectories(to.getParent());
 		Files.write(to, data);
 		fresh = to;
 		state = State.READY;
