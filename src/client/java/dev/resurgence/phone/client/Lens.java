@@ -224,6 +224,8 @@ public final class Lens {
 		RenderTarget oldOutline = mc.levelRenderer.entityOutlineTarget;
 
 		rendering = true;
+		// the world pass leaves its fog on, and the items of the hotbar drawn afterwards would be covered by it
+		GpuBufferSlice oldFog = RenderSystem.getShaderFog();
 		RenderSystem.backupProjectionMatrix();
 		try {
 			aim(mc, camera, player, partial);
@@ -254,6 +256,7 @@ public final class Lens {
 			renderer.extractCamera(partial);
 			updateGlobals(mc, renderer, delta, camera, mc.getWindow().getWidth(), mc.getWindow().getHeight());
 			RenderSystem.restoreProjectionMatrix();
+			RenderSystem.setShaderFog(oldFog);
 			rendering = false;
 		}
 		HANDLE.point(out);

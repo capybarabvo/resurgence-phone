@@ -108,6 +108,7 @@ public final class PhoneClient implements ClientModInitializer {
 		Games.tick();
 		Insta.tick();
 		Updates.tick();
+		PackGuard.tick(mc);
 		if (mc.player == null) return;
 		CallClient.tick();
 		CallClient.unblock();

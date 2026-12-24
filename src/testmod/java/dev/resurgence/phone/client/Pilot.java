@@ -221,6 +221,7 @@ public class Pilot implements ClientModInitializer {
 				String[] v = arg.split(" ");
 				Flash.start(v[0], Integer.parseInt(v[1]));
 			}
+			case "strip" -> Strip.start(arg.split(" ")[0], Integer.parseInt(arg.split(" ")[1]));
 			case "wall" -> mc.options.renderDistance().set(Integer.parseInt(arg));
 			case "option" -> {
 				if (arg.equals("nofps")) {
