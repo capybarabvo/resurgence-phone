@@ -1,9 +1,16 @@
-# Resurgence Phone 4.1 · Minecraft 1.21.11 Fabric
+# Resurgence Phone 4.1.1 · Minecraft Fabric
 
 ## Installare il telefono
-Metti in `mods`:
-- `resurgence-phone-4.1.0.jar`
-- Fabric API per 1.21.11
+Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
+
+| Minecraft | File | Java |
+|---|---|---|
+| 1.21.11 | `resurgence-phone-4.1.1.jar` | 21 |
+| 26.2 | `resurgence-phone-4.1.1+26.2.jar` | 25 |
+
+Modrinth e il launcher ufficiale scelgono Java da soli.
+
+**Versioni diverse si parlano.** Chi gioca in 26.2 e chi gioca in 1.21.11 possono essere amici, scriversi, chiamarsi, fare gruppi, sfidarsi e usare lo stesso Instacraft. I codici amico sono gli stessi. Non potete però stare nello stesso server Minecraft: quello dipende dal gioco.
 
 Se avevi **Echofono**, togli il suo jar: è la stessa mod con il nome nuovo. Identità, amici, messaggi e foto passano da soli nella cartella `resurgence-phone`; quella vecchia, `echofono`, resta com'era. I codici amico già scambiati restano validi.
 

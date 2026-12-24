@@ -97,6 +97,13 @@ public class Pilot implements ClientModInitializer {
 		}
 	}
 
+	/** Drawn at once: from 26.1 on the real mouse is read before the next drawing. */
+	private static void tap(boolean down) {
+		if (down) PhoneUi.press();
+		else PhoneUi.release();
+		if (Minecraft.getInstance().player != null) PhoneUi.draw();
+	}
+
 	private static int move(String v) {
 		if (v.length() < 4) return Integer.parseInt(v);
 		return v.charAt(0) - 'a' + (v.charAt(1) - '1') * 8 | v.charAt(2) - 'a' + (v.charAt(3) - '1') * 8 << 6;
@@ -133,7 +140,7 @@ public class Pilot implements ClientModInitializer {
 			case "click" -> {
 				String[] v = arg.split(" ");
 				PhoneUi.mouse(Double.parseDouble(v[0]), Double.parseDouble(v[1]));
-				PhoneUi.press();
+				tap(true);
 				wait = 4;
 			}
 			// a real mouse event at the window position where that phone point is drawn
@@ -277,6 +284,8 @@ public class Pilot implements ClientModInitializer {
 				say(b.toString());
 			}
 			case "join-insta" -> say("insta " + Insta.join(file(arg)));
+			case "newspace" -> Insta.create();
+			case "nvidium" -> NvidiumHelp.off = arg.equals("off");
 			case "invite" -> write(arg, Insta.invite());
 			case "publish" -> say("publish " + Insta.publish(Store.photo(Store.album().getFirst()), arg));
 			case "like" -> Insta.like(Insta.feed.getFirst());
@@ -378,7 +387,7 @@ public class Pilot implements ClientModInitializer {
 			case "release" -> {
 				String[] v = arg.split(" ");
 				PhoneUi.mouse(Double.parseDouble(v[0]), Double.parseDouble(v[1]));
-				PhoneUi.release();
+				tap(false);
 				wait = 4;
 			}
 			case "hover" -> {
@@ -403,8 +412,8 @@ public class Pilot implements ClientModInitializer {
 				for (String v : arg.split(" ")) {
 					int col = v.charAt(1) - 'a', row = v.charAt(2) - '1';
 					PhoneUi.mouse(4 + 19 * ((white ? col : 7 - col) + 0.5), 65 + 19 * ((white ? 7 - row : row) + 0.5));
-					if (v.charAt(0) == '+') PhoneUi.press();
-					else if (v.charAt(0) == '-') PhoneUi.release();
+					if (v.charAt(0) == '+') tap(true);
+					else if (v.charAt(0) == '-') tap(false);
 					PhoneUi.dirty();
 					wait = 3;
 					if (arg.indexOf(' ') > 0) {

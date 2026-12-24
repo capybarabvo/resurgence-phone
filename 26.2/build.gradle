@@ -1,0 +1,134 @@
+// Resurgence Phone for Minecraft 26.2. The code is the one of the 1.21.11 version in the folder above:
+// "adapt" copies it with the new names of the game, and the files in src here take the place of those with the same name.
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+def shared = new Properties()
+file('../gradle.properties').withInputStream { shared.load(it) }
+version = shared.getProperty('version') + '+26.2'
+group = shared.getProperty('group')
+
+def names = [
+	'net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper': 'net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper',
+	'KeyBindingHelper.registerKeyBinding': 'KeyMappingHelper.registerKeyMapping',
+	'GuiGraphics': 'GuiGraphicsExtractor',
+	'g.drawString(font': 'g.text(font',
+	'net.minecraft.client.renderer.LightTexture': 'net.minecraft.util.LightCoordsUtil',
+	'LightTexture.FULL_BRIGHT': 'LightCoordsUtil.FULL_BRIGHT',
+	'RenderTypes.entityCutoutNoCull': 'RenderTypes.entityCutout',
+	'mc.level.getDayTime()': 'mc.level.getOverworldClockTime()',
+	'SoundEvents.PIG_AMBIENT': 'SoundEvents.PIG_SOUNDS.get(net.minecraft.world.entity.animal.pig.PigSoundVariants.SoundSet.CLASSIC).adultSounds().ambientSound().value()',
+	'SoundEvents.PIG_HURT': 'SoundEvents.PIG_SOUNDS.get(net.minecraft.world.entity.animal.pig.PigSoundVariants.SoundSet.CLASSIC).adultSounds().hurtSound().value()',
+	'SoundEvents.CHICKEN_AMBIENT': 'SoundEvents.CHICKEN_SOUNDS.get(net.minecraft.world.entity.animal.chicken.ChickenSoundVariants.SoundSet.CLASSIC).adultSounds().ambientSound().value()',
+	'SoundEvents.CHICKEN_HURT': 'SoundEvents.CHICKEN_SOUNDS.get(net.minecraft.world.entity.animal.chicken.ChickenSoundVariants.SoundSet.CLASSIC).adultSounds().hurtSound().value()',
+	// only in the tests
+	'GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(WorldDataConfiguration.DEFAULT.enabledFeatures()), ': 'GameType.CREATIVE, new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true, ',
+	'publishServer(GameType': 'publishServer(net.minecraft.server.MinecraftServer.MultiplayerScope.LAN, GameType',
+	'mc.options.hideGui': 'mc.gui.hud.isHidden()',
+	'mc.gui.setOverlayMessage': 'mc.gui.hud.setOverlayMessage',
+	'mc.setScreen(': 'mc.gui.setScreen(',
+	'mc.screen': 'mc.gui.screen()',
+	'Minecraft.getInstance().screen': 'Minecraft.getInstance().gui.screen()',
+	'mc.getMainRenderTarget()': 'mc.gameRenderer.mainRenderTarget()',
+	'mc.gameRenderer.getFov(mc.gameRenderer.getMainCamera(), 1, false)': 'mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState.hudFov',
+	'public void render(GuiGraphicsExtractor': 'public void extractRenderState(GuiGraphicsExtractor',
+	'public void renderBackground(GuiGraphicsExtractor': 'public void extractBackground(GuiGraphicsExtractor',
+	'method = "renderArmWithItem"': 'method = "submitArmWithItem"',
+]
+
+def adapted = layout.buildDirectory.dir('adapted')
+def adapt = tasks.register('adapt', Sync) {
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE // the first one wins
+	filteringCharset = 'UTF-8'
+	inputs.property 'names', names
+	['main', 'client', 'testmod'].each { set -> from("src/$set") { into set } }
+	['main', 'client', 'testmod'].each { set ->
+		from("../src/$set") {
+			into set
+			filesMatching('**/*.java') {
+				filter { line -> names.each { from, to -> line = line.replace(from, to) }; line }
+			}
+		}
+	}
+	into adapted
+}
+
+loom {
+	splitEnvironmentSourceSets()
+	accessWidenerPath = file('src/main/resources/resurgence_phone.accesswidener')
+	mods {
+		resurgence_phone {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+sourceSets { testmod }
+['main', 'client', 'testmod'].each { set ->
+	sourceSets[set].java.srcDirs = [adapted.map { it.dir("$set/java") }]
+	sourceSets[set].resources.srcDirs = [adapted.map { it.dir("$set/resources") }]
+}
+sourceSets.testmod {
+	compileClasspath += sourceSets.client.compileClasspath + sourceSets.main.output + sourceSets.client.output
+	runtimeClasspath += sourceSets.client.runtimeClasspath + sourceSets.main.output + sourceSets.client.output
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+tasks.withType(ProcessResources).configureEach {
+	dependsOn adapt
+	def version = project.version
+	inputs.property 'version', version
+	filesMatching('fabric.mod.json') { expand 'version': version }
+}
+tasks.withType(JavaCompile).configureEach {
+	dependsOn adapt
+	options.release = 25
+	options.encoding = 'UTF-8'
+}
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+base { archivesName = 'resurgence-phone' }
+
+// Test pilot: drives real clients. Never part of the released jar.
+loom.runs {
+	pilot {
+		client()
+		source sourceSets.testmod
+		ideConfigGenerated = false
+	}
+}
+tasks.register('writeLaunch') {
+	dependsOn 'downloadAssets', 'configureLaunch', 'testmodClasses', 'classes', 'clientClasses'
+	def run = tasks.named('runPilot')
+	notCompatibleWithConfigurationCache('reads the run task')
+	doLast {
+		def t = run.get()
+		file('build/launch.txt').text = (['-cp', t.classpath.asPath] + t.allJvmArgs + [t.mainClass.get()] + t.args)
+				.collect { '"' + it.toString().replace('\\', '/').replace('"', '\\"') + '"' }.join('\n')
+	}
+}
+
+// Runs the released jar in a normal, non development game.
+tasks.register('testmodJar', Jar) {
+	from sourceSets.testmod.output
+	archiveClassifier = 'testmod'
+	destinationDirectory = layout.buildDirectory.dir('testlibs')
+}
+tasks.register('prodClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+	mods.from tasks.named('testmodJar'), fileTree(providers.gradleProperty('prodMods').getOrElse('build/prod-mods'))
+	runDir = file(providers.gradleProperty('prodRun').getOrElse('build/prod'))
+	jvmArgs.add('-Xmx1800m')
+	programArgs.addAll('--username', 'carla', '--width', '960', '--height', '600')
+}
+dependencies {
+	productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}

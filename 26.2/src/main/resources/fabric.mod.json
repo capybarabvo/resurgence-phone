@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "resurgence_phone",
+  "version": "${version}",
+  "name": "Resurgence Phone",
+  "description": "Uno smartphone solo lato client: videochiamate e messaggi diretti tra amici su server diversi, fotocamera, album, Instacraft e giochi con sfide e classifiche.",
+  "icon": "assets/resurgence_phone/icon.png",
+  "environment": "client",
+  "accessWidener": "resurgence_phone.accesswidener",
+  "entrypoints": {
+    "client": [
+      "dev.resurgence.phone.client.PhoneClient"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "resurgence_phone.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~26.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

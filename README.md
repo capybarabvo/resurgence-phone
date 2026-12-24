@@ -1,6 +1,6 @@
 # Resurgence Phone
 
-Uno smartphone per **Minecraft 1.21.11 (Fabric)**, solo lato client: il server di gioco non deve installare nulla e non riceve niente.
+Uno smartphone per **Minecraft 1.21.11 e 26.2 (Fabric)**, solo lato client: il server di gioco non deve installare nulla e non riceve niente.
 
 - Chiamate, videochiamate e messaggi tra amici, anche di gruppo e su server diversi
 - Codici amico senza indirizzo IP, con richiesta da accettare
@@ -15,14 +15,18 @@ Istruzioni complete: [consegna/LEGGIMI.md](consegna/LEGGIMI.md)
 Serve un JDK 25 per Gradle; il percorso è in `gradle.properties` (`org.gradle.java.home`), da adattare al proprio PC.
 
 ```
-./gradlew build
+./gradlew build              # Minecraft 1.21.11
+cd 26.2 && ./gradlew build   # Minecraft 26.2
 ```
 
-La mod esce in `build/libs`. Per giocare servono Java 21 e Fabric API.
+La mod esce in `build/libs`. Per giocare servono Fabric API e Java 21 (1.21.11) o Java 25 (26.2).
+
+La versione 26.2 usa lo stesso codice: `26.2/build.gradle` lo copia, cambia i nomi del gioco che sono diversi e tiene in `26.2/src` solo i file da riscrivere.
 
 ## Cartelle
 
 - `src/client`: la mod
+- `26.2`: la stessa mod per Minecraft 26.2
 - `ponte-cloudflare`: il ponte in Rust per Cloudflare Workers (richieste, riserva per le chiamate, Instacraft)
 - `src/ponte`: il vecchio ponte di Instacraft, da tenere su un PC
 - `src/testmod`: comandi per provare la mod in gioco, non inclusi nel jar

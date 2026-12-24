@@ -227,6 +227,7 @@ public final class Lens {
 		RenderSystem.backupProjectionMatrix();
 		try {
 			aim(mc, camera, player, partial);
+			NvidiumHelp.forget();
 			lend(oldMain, raw);
 			mc.mainRenderTarget = raw;
 			mc.levelRenderer.entityOutlineTarget = null;
@@ -243,6 +244,7 @@ public final class Lens {
 			pool.endFrame();
 			develop(renderer.getDepthFar(), w, h, cropX, cropY, extraLight);
 		} finally {
+			NvidiumHelp.forget();
 			giveBack(oldMain);
 			mc.mainRenderTarget = oldMain;
 			mc.levelRenderer.entityOutlineTarget = oldOutline;
