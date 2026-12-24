@@ -33,7 +33,7 @@ final class Friends implements Link.Listener {
 
 	/** The readable part of every packet; each kind uses the fields it needs. */
 	static final class Head {
-		String id, text, name, game, call, group;
+		String id, text, name, game, call, group, model;
 		int phone;
 		long time;
 		boolean flag;
@@ -233,7 +233,7 @@ final class Friends implements Link.Listener {
 		Store.Contact c = Store.book.contacts.remove(id.toString());
 		if (c != null) part(id, c.key);
 		Games.forget(id);
-		if (c != null && c.game != null) PhoneView.using(c.game, 0);
+		if (c != null && c.game != null) PhoneView.using(c.game, 0, null);
 		Store.saveBook();
 	}
 
@@ -267,6 +267,7 @@ final class Friends implements Link.Listener {
 		Head h = new Head();
 		h.flag = now > 0;
 		h.time = now;
+		h.model = Store.settings.model;
 		for (String id : Store.book.contacts.keySet()) Link.send(UUID.fromString(id), pack(USING, h, new byte[0]));
 	}
 
@@ -497,6 +498,7 @@ final class Friends implements Link.Listener {
 				h.game = Minecraft.getInstance().getUser().getProfileId().toString();
 				h.time = c == null ? 0 : PhoneView.usingNow();
 				h.flag = h.time > 0;
+				h.model = Store.settings.model;
 				h.phone = PHONE;
 				Link.send(friend, pack(PROFILE, h, new byte[0]));
 				if (c != null) for (Store.Message m : c.messages) if (m.mine && (m.status == 1 || m.status == 3)) deliver(friend, m);
@@ -506,7 +508,7 @@ final class Friends implements Link.Listener {
 					for (Store.Message m : g.messages) if (m.missing != null && m.missing.contains(friend.toString()) && m.status != 2) deliver(g, m, friend);
 				}
 			} else if (c != null && c.game != null) {
-				PhoneView.using(c.game, 0);
+				PhoneView.using(c.game, 0, null);
 			}
 			CallClient.onLink(friend, online);
 			if (online && c != null) Games.onLink(friend);
@@ -618,7 +620,7 @@ final class Friends implements Link.Listener {
 				c.phone = h.phone;
 				try {
 					c.game = UUID.fromString(h.game);
-					PhoneView.using(c.game, !h.flag ? 0 : h.time == 1 ? 1 : 2);
+					PhoneView.using(c.game, !h.flag ? 0 : h.time == 1 ? 1 : 2, h.model);
 				} catch (RuntimeException e) {
 					c.game = null;
 				}
@@ -647,7 +649,7 @@ final class Friends implements Link.Listener {
 			}
 			case USING -> {
 				if (c.game == null) return;
-				PhoneView.using(c.game, !h.flag ? 0 : h.time == 1 ? 1 : 2);
+				PhoneView.using(c.game, !h.flag ? 0 : h.time == 1 ? 1 : 2, h.model);
 			}
 			case GAME -> {
 				List<Integer> moves = new ArrayList<>();

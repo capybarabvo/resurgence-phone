@@ -128,6 +128,12 @@ public class Pilot implements ClientModInitializer {
 			case "cmd" -> mc.player.connection.sendCommand(arg);
 			case "open" -> PhoneClient.open();
 			case "close" -> mc.screen.onClose();
+			case "keep" -> {
+				PhoneView.held = true;
+				mc.setScreen(null);
+			}
+			case "press" -> mc.screen.keyPressed(new net.minecraft.client.input.KeyEvent(Integer.parseInt(arg), 0, 0));
+			case "drop" -> say("drop " + PhoneView.lensDrop());
 			case "stow" -> PhoneView.stowed = !PhoneView.stowed;
 			case "slot" -> mc.player.getInventory().setSelectedSlot(Integer.parseInt(arg));
 			case "look" -> {
@@ -192,6 +198,14 @@ public class Pilot implements ClientModInitializer {
 			case "type" -> PhoneUi.type(arg);
 			case "erase" -> PhoneUi.erase();
 			case "enter" -> PhoneUi.enter();
+			case "peer" -> CallClient.parties.values().forEach(q -> {
+				try {
+					if (q.film().last != null) javax.imageio.ImageIO.write(q.film().last, "png", new java.io.File(arg + ".png"));
+				} catch (java.io.IOException e) {
+					say("ERROR " + e);
+				}
+				say("peer " + arg + " " + q.film().w + "x" + q.film().h + " shown=" + CallClient.framesShown + " sent=" + CallClient.framesSent + " bytes=" + CallClient.bytesSent);
+			});
 			case "wheel" -> PhoneUi.wheel(Double.parseDouble(arg));
 			case "shot" -> Screenshot.takeScreenshot(mc.getMainRenderTarget(), img -> {
 				try (img) {
@@ -268,7 +282,7 @@ public class Pilot implements ClientModInitializer {
 				PhoneUi.go(PhoneUi.App.FILM);
 			}
 			case "rec" -> {
-				if (arg.equals("on")) Video.start();
+				if (arg.equals("on")) Video.start(false);
 				else Video.stop();
 			}
 			case "vstat" -> say(arg + " rec=" + Video.on() + " new=" + Video.shots + " repeated=" + Video.repeated + " film=" + Film.at + "/" + Film.total + " drawn=" + Film.shown + " playing=" + Film.playing + " broken=" + Film.broken
@@ -294,7 +308,22 @@ public class Pilot implements ClientModInitializer {
 			case "newspace" -> Insta.create();
 			case "nvidium" -> NvidiumHelp.off = arg.equals("off");
 			case "invite" -> write(arg, Insta.invite());
-			case "publish" -> say("publish " + Insta.publish(Store.photo(Store.album().getFirst()), arg));
+			case "story" -> say("story " + Insta.publish(Store.photo(Store.album().getFirst()), arg, true));
+			case "reel" -> {
+				String film = Store.album().stream().filter(Store::isVideo).findFirst().orElse("");
+				Store.withPhoto(film, img -> Insta.publishVideo(film, img, arg, arg.startsWith("story")), () -> say("ERROR no video"));
+			}
+			case "followall" -> Insta.people.keySet().forEach(k -> { if (!k.equals(Insta.me()) && !Insta.follows(k)) Insta.follow(k); });
+			case "gram" -> say("gram " + arg + " posts=" + Insta.feed.size() + " videos=" + Insta.feed.stream().filter(Insta.Post::video).count() + " stories=" + Insta.stories.size() + " out=" + Insta.state.out.size()
+					+ " activity=" + Insta.activity().size() + " film=" + Film.at + "/" + Film.total + " playing=" + Film.playing + " w=" + Film.PICTURE.w);
+			case "share" -> CallClient.toggleShare();
+			case "screenrec" -> {
+				if (arg.equals("on")) Video.start(true);
+				else Video.stop();
+			}
+			case "model" -> Store.settings.model = arg.equals("classic") ? "" : arg;
+			case "low" -> PhoneView.lower(Integer.parseInt(arg));
+			case "publish" -> say("publish " + Insta.publish(Store.photo(Store.album().getFirst()), arg, false));
 			case "like" -> Insta.like(Insta.feed.getFirst());
 			case "comment" -> Insta.comment(Insta.feed.getFirst(), arg);
 			case "unpost" -> Insta.delete(Insta.feed.getFirst());

@@ -75,6 +75,8 @@ public final class CallClient {
 	static String group;
 	static String name = "";
 	static boolean video, outgoing, muted, speaker, camera;
+	/** The others see the screen of the phone instead of the camera. */
+	static boolean sharing;
 	static final Map<UUID, Party> parties = new LinkedHashMap<>();
 	/** Whose voice we let in; also read by the network thread. */
 	static final Set<UUID> talking = ConcurrentHashMap.newKeySet();
@@ -87,7 +89,7 @@ public final class CallClient {
 	private static final AtomicInteger encoding = new AtomicInteger(), decoding = new AtomicInteger();
 	private static int ringTicks;
 	private static boolean refused;
-	private static final int MAX_FRAME = 30_000;
+	private static final int MAX_FRAME = 30_000, MAX_SCREEN = 60_000;
 	private static String call = "", lost;
 	private static UUID lostPeer;
 	private static long began;
@@ -137,7 +139,8 @@ public final class CallClient {
 	}
 
 	private static void begin(State next, UUID who, Store.Group g, String id, boolean withVideo) {
-		Video.stop();
+		if (Video.camera()) Video.stop();
+		sharing = false;
 		state = next;
 		outgoing = next != State.INCOMING;
 		peer = who;
@@ -278,7 +281,7 @@ public final class CallClient {
 		group = null;
 		parties.clear();
 		talking.clear();
-		camera = cameraSent = false;
+		camera = cameraSent = sharing = false;
 		play(SoundEvents.AMETHYST_BLOCK_HIT, 0.6F);
 		PhoneUi.toast(PhoneUi.tr("call." + why));
 		PhoneUi.callEnded();
@@ -465,7 +468,7 @@ public final class CallClient {
 			return;
 		}
 		// the others must know when the camera stops, also when the phone goes back in the pocket
-		boolean on = camera && PhoneView.visible();
+		boolean on = (camera || sharing) && PhoneView.visible();
 		if (on != cameraSent && state != State.INCOMING) {
 			cameraSent = on;
 			act("camera", on);
@@ -475,6 +478,10 @@ public final class CallClient {
 
 	/** Called every frame: sends one picture when a new one is ready and the previous one has left. */
 	static void stream() {
+		if (sharing) {
+			share();
+			return;
+		}
 		if (state != State.CONNECTED || !cameraSent || parties.isEmpty() || Lens.passCount == seenPass || encoding.get() > 0) return;
 		int q = Store.settings.quality, many = parties.size();
 		// 0 when the friend receives everything, up to 3; in a group who has a bad line only misses some pictures
@@ -494,12 +501,7 @@ public final class CallClient {
 					if (data.length > limit) data = Pictures.toJpeg(image, 0.25F);
 					byte[] ready = data;
 					if (ready.length <= limit) {
-						Minecraft.getInstance().execute(() -> {
-							if (state != State.CONNECTED || !cameraSent) return;
-							for (UUID id : parties.keySet()) if (framesSent % (1 + Link.pressure(id) - Math.min(slow, Link.pressure(id))) == 0) Link.video(id, ready);
-							framesSent++;
-							bytesSent += ready.length;
-						});
+						Minecraft.getInstance().execute(() -> send(ready, slow, false));
 					}
 				} catch (IOException e) {
 					ResurgencePhone.LOG.warn("Cannot encode video", e);
@@ -509,6 +511,48 @@ public final class CallClient {
 			});
 		});
 		if (!asked) encoding.set(0);
+	}
+
+	private static void send(byte[] jpeg, int slow, boolean screen) {
+		if (state != State.CONNECTED || !cameraSent || sharing != screen) return;
+		for (UUID id : parties.keySet()) if (framesSent % (1 + Link.pressure(id) - Math.min(slow, Link.pressure(id))) == 0) Link.video(id, jpeg);
+		framesSent++;
+		bytesSent += jpeg.length;
+	}
+
+	/** The same for the screen: letters need sharper pictures, but most of the time nothing moves. */
+	private static void share() {
+		if (state != State.CONNECTED || !cameraSent || parties.isEmpty() || encoding.get() > 0) return;
+		int many = parties.size(), slow = parties.keySet().stream().mapToInt(Link::pressure).min().orElse(0);
+		long now = System.nanoTime(), passed = now - lastFrame, stamp = Mirror.stamp();
+		// a picture can be lost on the way: the last one leaves again every second
+		if (passed < 1_000_000_000L / new int[] {6, 8, 12}[Store.settings.quality] * (2 + slow) / 2 * (3 + many) / 4 || stamp == seenPass && passed < 1_000_000_000L) return;
+		lastFrame = now;
+		int w = many > 2 || slow > 1 ? 240 : 360, limit = many > 2 ? MAX_FRAME : MAX_SCREEN;
+		encoding.incrementAndGet();
+		boolean asked = Mirror.read(w, w * 2, image -> WORKER.execute(() -> {
+			try {
+				byte[] data = Pictures.toJpeg(image, 0.7F);
+				for (float q = 0.5F; data.length > limit && q > 0.1F; q -= 0.15F) data = Pictures.toJpeg(image, q);
+				byte[] ready = data;
+				if (ready.length <= limit) Minecraft.getInstance().execute(() -> send(ready, slow, true));
+			} catch (IOException e) {
+				ResurgencePhone.LOG.warn("Cannot encode the screen", e);
+			} finally {
+				encoding.set(0);
+			}
+		}));
+		if (asked) seenPass = stamp;
+		else encoding.set(0);
+	}
+
+	static void toggleShare() {
+		if (state != State.CONNECTED) {
+			PhoneUi.toast(PhoneUi.tr("share.call"));
+			return;
+		}
+		sharing = !sharing;
+		PhoneUi.toast(PhoneUi.tr(sharing ? "share.on" : "share.off"));
 	}
 
 	/** A readback can be lost when the picture size changes; do not wait forever. */

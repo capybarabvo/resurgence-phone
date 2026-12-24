@@ -152,6 +152,7 @@ final class Voice {
 					continue;
 				}
 				for (int i = 0; i < FRAME; i++) pcm[i] = (short) Math.clamp(sum[i], -32768, 32767);
+				Video.hear(pcm);
 				if (testSpeaker != null) {
 					testSpeaker.accept(pcm.clone());
 					Thread.sleep(18);

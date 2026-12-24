@@ -40,19 +40,27 @@ final class Video {
 	private static final class Take {
 		final String name = "echo_" + System.currentTimeMillis() + ".avi";
 		final long began = System.nanoTime();
-		final int w = Lens.width, h = Lens.height;
+		/** The screen of the phone, not the camera. */
+		final boolean screen;
+		final int w, h;
 		final boolean sound = Store.settings.videoSound;
 		final LinkedBlockingQueue<Shot> shots = new LinkedBlockingQueue<>();
-		final LinkedBlockingQueue<short[]> voice = new LinkedBlockingQueue<>();
+		final LinkedBlockingQueue<short[]> voice = new LinkedBlockingQueue<>(), friends = new LinkedBlockingQueue<>();
 		final AtomicInteger waiting = new AtomicInteger();
 		volatile boolean over;
 		volatile int end;
 		volatile boolean full;
 		int slot = -1;
 		Thread writer;
+
+		Take(boolean screen) {
+			this.screen = screen;
+			w = screen ? Ui.W * Ui.S : Lens.width;
+			h = screen ? Ui.H * Ui.S : Lens.height;
+		}
 	}
 
-	private static Take take;
+	private static volatile Take take;
 	private static Thread last;
 	private static long seenPass;
 	/** For the tests: pictures recorded and pictures that came too late. */
@@ -60,6 +68,20 @@ final class Video {
 
 	static boolean on() {
 		return take != null;
+	}
+
+	static boolean camera() {
+		return take != null && !take.screen;
+	}
+
+	static boolean screen() {
+		return take != null && take.screen;
+	}
+
+	/** The others of a call, for the recording of the screen. Any thread. */
+	static void hear(short[] pcm) {
+		Take t = take;
+		if (t != null && t.screen && t.sound) t.friends.add(pcm.clone());
 	}
 
 	static int seconds() {
@@ -70,7 +92,7 @@ final class Video {
 		return String.format("%02d:%02d", s / 60, s % 60);
 	}
 
-	static void start() {
+	static void start(boolean screen) {
 		if (take != null) return;
 		try {
 			Files.createDirectories(Store.videoDir());
@@ -83,7 +105,7 @@ final class Video {
 			PhoneUi.toast(PhoneUi.tr("video.failed"));
 			return;
 		}
-		Take t = take = new Take();
+		Take t = take = new Take(screen);
 		shots = repeated = 0;
 		if (t.sound) run("Resurgence Phone video sound", () -> listen(t));
 		last = t.writer = run("Resurgence Phone video file", () -> write(t));
@@ -126,6 +148,18 @@ final class Video {
 			return;
 		}
 		int slot = slotNow(t);
+		if (t.screen) {
+			long stamp = Mirror.stamp();
+			if (slot <= t.slot || stamp == seenPass || t.waiting.get() > 2 || !PhoneView.visible()) return;
+			t.waiting.incrementAndGet(); // before the picture is made: one at a time is enough work
+			if (!Mirror.read(t.w, t.h, image -> t.shots.add(new Shot(slot, null, image)))) {
+				t.waiting.decrementAndGet();
+				return;
+			}
+			t.slot = slot;
+			seenPass = stamp;
+			return;
+		}
 		if (slot <= t.slot || Lens.passCount == seenPass || t.waiting.get() > 4 || Lens.readyW != t.w || Lens.readyH != t.h) return;
 		t.slot = slot;
 		seenPass = Lens.passCount;
@@ -202,6 +236,15 @@ final class Video {
 		}
 	}
 
+	private static byte[] mix(byte[] a, byte[] b) {
+		for (int i = 0; i < a.length; i += 2) {
+			int s = Math.clamp((a[i] & 0xFF | a[i + 1] << 8) + (b[i] & 0xFF | b[i + 1] << 8), -32768, 32767);
+			a[i] = (byte) s;
+			a[i + 1] = (byte) (s >> 8);
+		}
+		return a;
+	}
+
 	private static void write(Take t) {
 		Path file = Store.videoDir().resolve(t.name);
 		float quality = new float[] {0.5F, 0.62F, 0.72F}[Math.clamp(Store.settings.quality, 0, 2)];
@@ -209,7 +252,7 @@ final class Video {
 		int count = 0;
 		try (Avi avi = new Avi(file, t.w, t.h, t.sound)) {
 			ArrayDeque<Shot> ready = new ArrayDeque<>();
-			Sound sound = new Sound();
+			Sound sound = new Sound(), friends = new Sound();
 			byte[] shown = null;
 			while (true) {
 				Shot s = t.shots.poll(20, TimeUnit.MILLISECONDS);
@@ -219,6 +262,7 @@ final class Video {
 					t.waiting.decrementAndGet();
 				}
 				sound.fill(t.voice);
+				friends.fill(t.friends);
 				boolean closing = t.over && t.shots.isEmpty();
 				int until = closing ? t.end : slotNow(t) - BEHIND;
 				// one picture for each moment: when there is no new one the old one stays
@@ -231,7 +275,7 @@ final class Video {
 					if (fresh) shots++;
 					else repeated++;
 					avi.picture(shown);
-					if (t.sound) avi.sound(sound.next());
+					if (t.sound) avi.sound(t.screen ? mix(sound.next(), friends.next()) : sound.next());
 					count++;
 				}
 				if (closing) break;

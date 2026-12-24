@@ -33,19 +33,23 @@ import org.joml.Vector3f;
 public final class PhoneView {
 	private PhoneView() {}
 
-	private static final Identifier BODY = ResurgencePhone.id("textures/item/body.png");
 	/** Distance from the eye and height of the screen when the phone is raised. */
 	private static final float NEAR = 0.9F, HEIGHT = 1.06F, WIDTH = HEIGHT / 2;
-	private static final float EDGE = 0.02F, DEPTH = 0.045F, ROUND = 0.075F;
+	private static final float EDGE = 0.02F, SEAM = 0.004F;
+	/** How far the phone goes down in use and in the hand, and how far its camera, in blocks. */
+	private static final float LOW = 0.68F, LOW_HAND = 0.16F, LOW_LENS = 1.15F;
 
 	/** The phone is in the left hand and the game goes on. */
 	static boolean held;
 	/** The player put the phone away during a call. */
 	static boolean stowed;
-	private static float raise, show, dip;
+	private static float raise, show, dip, low, lowTo;
 	private static long lastFrame;
 	private static int usingSent;
-	private static ItemStack model;
+	private static String modelSent = "";
+	private static final java.util.Map<String, ItemStack> MODELS = new java.util.HashMap<>();
+	/** Which phone the friends have. */
+	private static final java.util.Map<UUID, String> THEIRS = new java.util.HashMap<>();
 	/** Minecraft accounts of the friends who have the phone in hand now, and of those who only hold it while they play. */
 	public static final Set<UUID> USING = new HashSet<>(), HOLDING = new HashSet<>();
 
@@ -65,12 +69,14 @@ public final class PhoneView {
 	}
 
 	/** The phone as it looks from outside: a stick for the game, drawn with the phone's own model. It never leaves this client. */
-	public static ItemStack model() {
-		if (model == null) {
-			model = new ItemStack(Items.STICK);
-			model.set(DataComponents.ITEM_MODEL, ResurgencePhone.id("phone"));
-		}
-		return model;
+	public static ItemStack model(UUID player) {
+		LocalPlayer me = Minecraft.getInstance().player;
+		Phones.Model m = me != null && me.getUUID().equals(player) ? Phones.now() : Phones.of(THEIRS.get(player));
+		return MODELS.computeIfAbsent(m.key(), k -> {
+			ItemStack s = new ItemStack(Items.STICK);
+			s.set(DataComponents.ITEM_MODEL, ResurgencePhone.id(k.isEmpty() ? "phone" : "phone_" + k));
+			return s;
+		});
 	}
 
 	/** True when the player can see the phone, raised or in the hand. */
@@ -127,7 +133,8 @@ public final class PhoneView {
 		return me != null && me.getUUID().equals(player) ? usingNow() : HOLDING.contains(player) ? 1 : USING.contains(player) ? 2 : 0;
 	}
 
-	static void using(UUID player, int how) {
+	static void using(UUID player, int how, String model) {
+		THEIRS.put(player, model == null ? "" : model);
 		USING.remove(player);
 		HOLDING.remove(player);
 		if (how > 0) (how == 1 ? HOLDING : USING).add(player);
@@ -135,15 +142,36 @@ public final class PhoneView {
 
 	static void tick() {
 		int now = usingNow();
-		if (now != usingSent) {
+		if (now != usingSent || !modelSent.equals(Store.settings.model)) {
 			usingSent = now;
+			modelSent = Store.settings.model;
 			Friends.using(now);
 		}
 	}
 
 	static void reset() {
 		stowed = held = false;
-		raise = show = dip = 0;
+		raise = show = dip = low = lowTo = 0;
+	}
+
+	/** The camera can be held lower, to see the game over the phone and to film from there. */
+	static void lower(int steps) {
+		if (!lowers()) return;
+		lowTo = Mth.clamp(lowTo + steps * 0.2F, 0, 1);
+	}
+
+	private static boolean lowers() {
+		return PhoneUi.app == PhoneUi.App.CAMERA || CallClient.state == CallClient.State.CONNECTED && CallClient.camera;
+	}
+
+	/** How many blocks below the eyes the camera is. */
+	static float lensDrop() {
+		return low * LOW_LENS;
+	}
+
+	/** 1 when a phone that folds is open. */
+	static float unfolded() {
+		return Phones.now().fold() ? raise * raise * (3 - 2 * raise) : 0;
 	}
 
 	static void frame() {
@@ -153,6 +181,8 @@ public final class PhoneView {
 		float k = 1 - (float) Math.exp(-dt * 14);
 		raise = approach(raise, open() ? 1 : 0, k);
 		show = approach(show, wantsShow() ? 1 : 0, k);
+		if (!lowers()) lowTo = 0;
+		low = approach(low, lowTo, k);
 		// a shield, or food in the left hand: the phone goes down while it is used
 		LocalPlayer p = Minecraft.getInstance().player;
 		dip = approach(dip, p != null && !open() && p.isUsingItem() && p.getUsedItemHand() == InteractionHand.OFF_HAND ? 1 : 0, k);
@@ -168,7 +198,8 @@ public final class PhoneView {
 		Minecraft mc = Minecraft.getInstance();
 		float fov = mc.gameRenderer.getFov(mc.gameRenderer.getMainCamera(), 1, false);
 		double t = Math.tan(Math.toRadians(fov / 2)) * NEAR;
-		double x = nx * t * mc.getWindow().getWidth() / mc.getWindow().getHeight(), y = ny * t;
+		float size = Phones.now().size();
+		double x = nx * t * mc.getWindow().getWidth() / mc.getWindow().getHeight() / size - unfolded() * WIDTH / 2, y = (ny * t + low * LOW) / size;
 		return new double[] {(x / WIDTH + 0.5) * Ui.W, (0.5 - y / HEIGHT) * Ui.H};
 	}
 
@@ -194,18 +225,18 @@ public final class PhoneView {
 		pose.pushPose();
 		if (!p.isInvisible()) {
 			pose.pushPose();
-			pose.translate(side * (0.16F - 0.42F * r), -0.16F - drop * 1.1F - 0.3F * r, 0.05F * r);
+			pose.translate(side * (0.16F - 0.42F * r), -0.16F - drop * 1.1F - 0.3F * r - low * LOW_HAND, 0.05F * r);
 			pose.mulPose(Axis.ZP.rotationDegrees(side * 10));
 			mc.gameRenderer.itemInHandRenderer.renderPlayerArm(pose, out, light, 0, 0, arm);
 			pose.popPose();
 		}
 		// keep the whole phone inside narrow windows too
 		float edge = 0.7F * 1.02F * mc.getWindow().getWidth() / mc.getWindow().getHeight() - 0.27F;
-		pose.translate(side * Mth.lerp(r, Mth.clamp(edge, 0.3F, 0.66F), 0), Mth.lerp(r, -0.24F, 0) - drop * 1.3F, Mth.lerp(r, -1.02F, -NEAR));
+		pose.translate(side * Mth.lerp(r, Mth.clamp(edge, 0.3F, 0.66F), 0), Mth.lerp(r, -0.24F, 0) - drop * 1.3F - low * Mth.lerp(r, LOW_HAND, LOW), Mth.lerp(r, -1.02F, -NEAR));
 		pose.mulPose(Axis.YP.rotationDegrees(-side * 16 * (1 - r)));
 		pose.mulPose(Axis.ZP.rotationDegrees(-side * 4 * (1 - r)));
 		pose.mulPose(Axis.XP.rotationDegrees(-6 * (1 - r)));
-		float s = Mth.lerp(r, 0.68F, 1);
+		float s = Mth.lerp(r, 0.68F, 1) * Phones.now().size();
 		pose.scale(s, s, s);
 		device(pose, out, light);
 		pose.popPose();
@@ -213,11 +244,39 @@ public final class PhoneView {
 	}
 
 	private static void device(PoseStack pose, SubmitNodeCollector out, int light) {
-		float w = WIDTH / 2, h = HEIGHT / 2, bw = w + EDGE, bh = h + EDGE;
-		out.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(BODY), (m, v) -> {
-			body(m, v, light, bw, bh);
-		});
-		List<Ui.Quad> quads = PhoneUi.ui.quads;
+		Phones.Model model = Phones.now();
+		if (!model.fold()) {
+			plate(pose, out, light, model, 0, 0.045F);
+			glass(pose, out, PhoneUi.MAIN, PhoneUi.draws > 0);
+			return;
+		}
+		// two halves: the left one is behind the other and turns around the hinge when the phone is raised
+		float thin = 0.024F, open = unfolded(), hinge = WIDTH / 2 + SEAM;
+		pose.translate(open * WIDTH / 2, 0, 0);
+		plate(pose, out, light, model, 1, thin);
+		glass(pose, out, PhoneUi.MAIN, PhoneUi.draws > 0);
+		if (open < 0.01F) return;
+		pose.pushPose();
+		pose.translate(-hinge, 0, -thin);
+		pose.mulPose(Axis.YP.rotationDegrees(-180 * (1 - open)));
+		pose.translate(-hinge, 0, thin);
+		plate(pose, out, light, model, -1, thin);
+		glass(pose, out, PhoneUi.SIDE, PhoneUi.sideDrawn);
+		pose.popPose();
+	}
+
+	/** The body around one screen; on the side of the hinge, left for 1 and right for -1, there is no edge. */
+	private static void plate(PoseStack pose, SubmitNodeCollector out, int light, Phones.Model model, int half, float deep) {
+		float bw = (WIDTH + EDGE + (half == 0 ? EDGE : SEAM)) / 2, bh = HEIGHT / 2 + EDGE, round = half == 0 ? (float) model.corner() * 0.0034F + 0.03F : 0.022F;
+		pose.pushPose();
+		pose.translate(half * (EDGE - SEAM) / 2, 0, 0);
+		out.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(model.texture()), (m, v) -> body(m, v, light, bw, bh, round, deep, half >= 0));
+		pose.popPose();
+	}
+
+	private static void glass(PoseStack pose, SubmitNodeCollector out, Ui ui, boolean drawn) {
+		float w = WIDTH / 2, h = HEIGHT / 2;
+		List<Ui.Quad> quads = ui.quads;
 		for (int i = 0; i < quads.size(); i++) {
 			Ui.Quad q = quads.get(i);
 			float z = 0.0015F + i * 0.0002F;
@@ -226,9 +285,9 @@ public final class PhoneView {
 			out.order(1 + i).submitCustomGeometry(pose, RenderTypes.text(q.texture()),
 					(m, v) -> screen(m, v, x0, y0, x1, y1, z, q.u0(), q.v0(), q.u1(), q.v1()));
 		}
-		if (PhoneUi.draws > 0) {
+		if (drawn) {
 			float z = 0.002F + quads.size() * 0.0002F;
-			out.order(2 + quads.size()).submitCustomGeometry(pose, RenderTypes.text(Ui.TEXTURE), (m, v) -> screen(m, v, -w, h, w, -h, z, 0, 0, 1, 1));
+			out.order(2 + quads.size()).submitCustomGeometry(pose, RenderTypes.text(ui.id), (m, v) -> screen(m, v, -w, h, w, -h, z, 0, 0, 1, 1));
 		}
 	}
 
@@ -241,14 +300,14 @@ public final class PhoneView {
 	}
 
 	/** A plate with round corners. Texture: the front on the left half, the back on the right half, the frame in the middle. */
-	private static void body(PoseStack.Pose m, VertexConsumer v, int light, float bw, float bh) {
+	private static void body(PoseStack.Pose m, VertexConsumer v, int light, float bw, float bh, float round, float deep, boolean keys) {
 		int steps = 6;
 		// from the lower right corner up: each step gives a strip of the front and back and a piece of the frame on both sides
 		float[] ys = new float[steps * 2 + 2], xs = new float[steps * 2 + 2];
 		for (int i = 0; i <= steps; i++) {
 			double a = Math.PI / 2 * i / steps;
-			xs[i] = bw - ROUND + (float) Math.sin(a) * ROUND;
-			ys[i] = -bh + ROUND - (float) Math.cos(a) * ROUND;
+			xs[i] = bw - round + (float) Math.sin(a) * round;
+			ys[i] = -bh + round - (float) Math.cos(a) * round;
 			xs[2 * steps + 1 - i] = xs[i];
 			ys[2 * steps + 1 - i] = -ys[i];
 		}
@@ -261,23 +320,24 @@ public final class PhoneView {
 			vertex(m, v, light, 0, 0, 1, x0, y0, 0, r0, v0);
 			vertex(m, v, light, 0, 0, 1, x1, y1, 0, r1, v1);
 			vertex(m, v, light, 0, 0, 1, -x1, y1, 0, l1, v1);
-			vertex(m, v, light, 0, 0, -1, x0, y0, -DEPTH, 0.53125F + l0, v0);
-			vertex(m, v, light, 0, 0, -1, -x0, y0, -DEPTH, 0.53125F + r0, v0);
-			vertex(m, v, light, 0, 0, -1, -x1, y1, -DEPTH, 0.53125F + r1, v1);
-			vertex(m, v, light, 0, 0, -1, x1, y1, -DEPTH, 0.53125F + l1, v1);
+			vertex(m, v, light, 0, 0, -1, x0, y0, -deep, 0.53125F + l0, v0);
+			vertex(m, v, light, 0, 0, -1, -x0, y0, -deep, 0.53125F + r0, v0);
+			vertex(m, v, light, 0, 0, -1, -x1, y1, -deep, 0.53125F + r1, v1);
+			vertex(m, v, light, 0, 0, -1, x1, y1, -deep, 0.53125F + l1, v1);
 			float nx = y1 - y0, ny = x0 - x1, n = (float) Math.sqrt(nx * nx + ny * ny);
-			face(m, v, light, nx / n, ny / n, 0, x0, y0, 0, x0, y0, -DEPTH, x1, y1, -DEPTH, x1, y1, 0, a, v1, b, v0);
-			face(m, v, light, -nx / n, ny / n, 0, -x0, y0, -DEPTH, -x0, y0, 0, -x1, y1, 0, -x1, y1, -DEPTH, a, v1, b, v0);
+			face(m, v, light, nx / n, ny / n, 0, x0, y0, 0, x0, y0, -deep, x1, y1, -deep, x1, y1, 0, a, v1, b, v0);
+			face(m, v, light, -nx / n, ny / n, 0, -x0, y0, -deep, -x0, y0, 0, -x1, y1, 0, -x1, y1, -deep, a, v1, b, v0);
 		}
-		face(m, v, light, 0, 1, 0, -xs[0], bh, 0, xs[0], bh, 0, xs[0], bh, -DEPTH, -xs[0], bh, -DEPTH, a, 0, b, 0.1F);
-		face(m, v, light, 0, -1, 0, -xs[0], -bh, -DEPTH, xs[0], -bh, -DEPTH, xs[0], -bh, 0, -xs[0], -bh, 0, a, 0.9F, b, 1);
+		face(m, v, light, 0, 1, 0, -xs[0], bh, 0, xs[0], bh, 0, xs[0], bh, -deep, -xs[0], bh, -deep, a, 0, b, 0.1F);
+		face(m, v, light, 0, -1, 0, -xs[0], -bh, -deep, xs[0], -bh, -deep, xs[0], -bh, 0, -xs[0], -bh, 0, a, 0.9F, b, 1);
 		// the power and volume keys
-		key(m, v, light, bw, 0.12F, 0.24F);
-		key(m, v, light, bw, 0.3F, 0.38F);
+		if (!keys) return;
+		key(m, v, light, bw, 0.12F, 0.24F, deep);
+		key(m, v, light, bw, 0.3F, 0.38F, deep);
 	}
 
-	private static void key(PoseStack.Pose m, VertexConsumer v, int light, float x, float y0, float y1) {
-		float z0 = -DEPTH * 0.7F, z1 = -DEPTH * 0.3F, x1 = x + 0.007F, a = 0.485F, b = 0.515F;
+	private static void key(PoseStack.Pose m, VertexConsumer v, int light, float x, float y0, float y1, float deep) {
+		float z0 = -deep * 0.7F, z1 = -deep * 0.3F, x1 = x + 0.007F, a = 0.485F, b = 0.515F;
 		face(m, v, light, 1, 0, 0, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, a, 0.4F, b, 0.5F);
 		face(m, v, light, 0, 0, 1, x, y0, z1, x1, y0, z1, x1, y1, z1, x, y1, z1, a, 0.4F, b, 0.5F);
 		face(m, v, light, 0, 1, 0, x, y1, z1, x1, y1, z1, x1, y1, z0, x, y1, z0, a, 0.4F, b, 0.5F);

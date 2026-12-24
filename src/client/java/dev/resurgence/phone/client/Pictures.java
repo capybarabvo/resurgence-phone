@@ -123,7 +123,7 @@ final class Pictures {
 	}
 
 	/** A skin in memory: downloaded ones are kept by the game, the standard ones are in its files. */
-	private static BufferedImage pixels(net.minecraft.resources.Identifier id) {
+	static BufferedImage pixels(net.minecraft.resources.Identifier id) {
 		var mc = net.minecraft.client.Minecraft.getInstance();
 		try {
 			if (mc.getTextureManager().getTexture(id) instanceof net.minecraft.client.renderer.texture.DynamicTexture t && t.getPixels() != null) return square(t.getPixels());

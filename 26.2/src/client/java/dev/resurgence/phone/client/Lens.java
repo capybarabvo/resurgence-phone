@@ -329,13 +329,18 @@ public final class Lens {
 		if (!front) {
 			camera.detached = false;
 			camera.setRotation(yaw, pitch);
-			camera.setPosition(eye);
+			Vec3 down = eye.add(0, -PhoneView.lensDrop() * player.getScale(), 0);
+			if (down.y < eye.y) {
+				HitResult floor = mc.level.clip(new ClipContext(eye, down, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, player));
+				if (floor.getType() != HitResult.Type.MISS) down = eye.lerp(floor.getLocation(), 0.85);
+			}
+			camera.setPosition(down);
 			return;
 		}
 		float scale = player.getScale();
 		int side = PhoneView.side(player);
 		Vec3 dir = Vec3.directionFromRotation(Mth.clamp(pitch, -50, 50) * 0.6F, yaw + 14 * side);
-		Vec3 target = eye.add(dir.scale(1.4 * scale)).add(0, 0.08 * scale, 0);
+		Vec3 target = eye.add(dir.scale(1.4 * scale)).add(0, (0.08 - PhoneView.lensDrop()) * scale, 0);
 		HitResult hit = mc.level.clip(new ClipContext(eye, target, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, player));
 		if (hit.getType() != HitResult.Type.MISS) {
 			target = eye.lerp(hit.getLocation(), 0.85);

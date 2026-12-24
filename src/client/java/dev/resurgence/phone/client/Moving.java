@@ -13,12 +13,24 @@ final class Moving {
 	/** Size of the picture; 0 before the first one. */
 	int w, h;
 	private DynamicTexture texture;
+	private static final java.util.Map<Identifier, Moving> ALL = new java.util.HashMap<>();
+	/** The picture that is shown, and how many there were. */
+	BufferedImage last;
+	long count;
 
 	Moving(String name) {
 		id = ResurgencePhone.id(name);
+		ALL.put(id, this);
+	}
+
+	/** Null for a texture that is something else. */
+	static Moving of(Identifier id) {
+		return ALL.get(id);
 	}
 
 	void show(BufferedImage img) {
+		last = img;
+		count++;
 		int iw = img.getWidth(), ih = img.getHeight();
 		if (texture == null || texture.getPixels().getWidth() != iw || texture.getPixels().getHeight() != ih) {
 			texture = new DynamicTexture(() -> "Resurgence Phone video", new NativeImage(iw, ih, false));

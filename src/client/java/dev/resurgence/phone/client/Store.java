@@ -55,6 +55,8 @@ public final class Store {
 		/** What to do with a new version of the mod, see {@link Updates}, and the one that is not wanted. */
 		public int updates;
 		public String skipped = "";
+		/** Which phone it is, see {@link Phones}. */
+		public String model = "";
 	}
 
 	public static final class Message {

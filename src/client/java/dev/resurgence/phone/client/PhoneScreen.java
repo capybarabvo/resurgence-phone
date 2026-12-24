@@ -140,6 +140,10 @@ public final class PhoneScreen extends Screen {
 			if (!PhoneUi.back()) away();
 			return true;
 		}
+		if (PhoneClient.LOWER.matches(event) || PhoneClient.HIGHER.matches(event)) {
+			PhoneView.lower(PhoneClient.LOWER.matches(event) ? 1 : -1);
+			return true;
+		}
 		if (PhoneClient.OPEN.matches(event)) {
 			PhoneView.held = true; // down to the left hand, with the same app
 			onClose();

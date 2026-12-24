@@ -1,12 +1,12 @@
-# Resurgence Phone 4.2.2 · Minecraft Fabric
+# Resurgence Phone 4.3.0 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-4.2.2.jar` | 21 |
-| 26.2 | `resurgence-phone-4.2.2+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-4.3.0.jar` | 21 |
+| 26.2 | `resurgence-phone-4.3.0+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 
@@ -22,6 +22,10 @@ Serve solo a chi usa il telefono. Il server Minecraft non deve installare nulla 
 - Quando ti chiamano, **K** risponde e **J** rifiuta. Se è una videochiamata rispondi con la fotocamera accesa.
 - Per girarti col telefono aperto **tieni premuto il tasto destro** e muovi il mouse. Va bene anche il sinistro, sull'immagine della fotocamera o fuori dal telefono.
 - Un clic destro senza muovere il mouse torna indietro.
+
+## Modelli di telefono
+In **Impostazioni → Modello** scegli fra Resurgence Phone, iPhone Duo, Galaxy Z Fold7, iPhone 13 mini, Galaxy S26 Ultra e iPhone 18 Pro Max.
+I due pieghevoli si aprono quando li alzi: a sinistra trovi ora, notifiche, amici in linea e quattro app.
 
 ## Aggiornamenti
 Dalla 4.2 il telefono controlla all'avvio e ogni 6 ore se c'è una versione nuova. Quando c'è ti arriva una notifica.
@@ -67,7 +71,8 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - Mentre registri premi **K**: il telefono torna nella mano sinistra e continua a registrare.
 - Il microfono in alto a sinistra accende o spegne la tua voce. I suoni del gioco non vengono registrati.
 - I video sono nell'**Album**; il pulsante con la cartella apre il file `.avi`, che si vede con i normali lettori del PC.
-- Un video dura al massimo 10 minuti. Per ora non si può mandare in chat.
+- Un video dura al massimo 10 minuti. Non si può mandare in chat, ma si può pubblicare su Instacraft.
+- Con **freccia giù** e **freccia su** abbassi e alzi il telefono mentre riprendi, anche quando lo hai in mano. Scende anche l'inquadratura. I tasti si cambiano nei Comandi di Minecraft.
 
 ## Giochi
 | Gioco | Come si gioca | Classifica |
@@ -115,6 +120,11 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - In **Impostazioni** scegli tema chiaro o scuro, sfondo e colore. Come sfondo va bene anche una tua foto.
 - In **Chiamate** c'è un tastierino: scrivi il nome di un amico coi tasti, come sui vecchi telefoni.
 
+## Schermo del telefono
+- **Registrare:** clicca in alto nella barra dello stato e premi **Registra schermo**. Il punto rosso in alto la ferma. Il video va nell'Album, con la tua voce e quella di chi è in chiamata.
+- **Condividere:** durante una chiamata premi il pulsante con lo schermo e la freccia. Gli altri vedono il tuo telefono al posto della fotocamera, notifiche comprese, finché non lo ripremi.
+- Dei pieghevoli si registra e si condivide solo lo schermo di destra.
+
 ## Instacraft
 1. Uno di voi apre **Instacraft** e preme **Crea il tuo Instacraft**.
 2. Tocca l'icona del profilo, preme **Copia invito** e lo manda agli amici.
@@ -122,6 +132,11 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 
 - Post, commenti e foto sono cifrati: il ponte non può leggerli.
 - Chi ha l'invito può leggere e pubblicare. Non si può togliere una singola persona: per farlo serve un gruppo nuovo.
+- In alto ci sono le **storie**, che durano 24 ore. Il **+** sul tuo cerchio ne aggiunge una, il **+** in alto a sinistra fa un post.
+- Foto e **video** si scelgono dall'Album. Di un video si pubblicano i primi 30 secondi.
+- Premi **Segui** su un amico. Toccando **Per te** passi ai soli **Seguiti**. Il cuore in alto mostra mi piace, commenti e nuovi follower.
+- In basso: casa, Reel (solo video, si scorre con la rotella), messaggi, ricerca e profilo.
+- Chi ha una versione prima della 4.3 vede dei video solo la copertina e non vede le storie.
 - Se usavi già il programma `instacraft-ponte.jar` sul PC, continua a funzionare. Per i gruppi nuovi non serve più.
 
 ## Il ponte

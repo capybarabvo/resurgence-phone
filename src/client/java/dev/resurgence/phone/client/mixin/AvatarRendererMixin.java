@@ -28,7 +28,7 @@ abstract class AvatarRendererMixin extends LivingEntityRenderer {
 		if (using == 0 || using == 1 && shield) return;
 		boolean right = avatar.getMainArm() != HumanoidArm.RIGHT;
 		HumanoidModel.ArmPose pose = using == 1 ? HumanoidModel.ArmPose.ITEM : HumanoidModel.ArmPose.BLOCK;
-		this.itemModelResolver.updateForLiving(right ? state.rightHandItemState : state.leftHandItemState, PhoneView.model(),
+		this.itemModelResolver.updateForLiving(right ? state.rightHandItemState : state.leftHandItemState, PhoneView.model(avatar.getUUID()),
 				right ? ItemDisplayContext.THIRD_PERSON_RIGHT_HAND : ItemDisplayContext.THIRD_PERSON_LEFT_HAND, avatar);
 		if (right) state.rightArmPose = pose;
 		else state.leftArmPose = pose;

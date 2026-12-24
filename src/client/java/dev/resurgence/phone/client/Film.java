@@ -25,7 +25,7 @@ final class Film {
 	static volatile int shown;
 
 	/** Where the pictures and the sounds are in the file. */
-	private record Tape(RandomAccessFile file, List<long[]> pictures, List<long[]> sounds) implements AutoCloseable {
+	record Tape(RandomAccessFile file, List<long[]> pictures, List<long[]> sounds) implements AutoCloseable {
 		static Tape open(Path path) throws IOException {
 			RandomAccessFile f = new RandomAccessFile(path.toFile(), "r");
 			try {

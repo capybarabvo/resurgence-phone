@@ -16,6 +16,8 @@ public final class PhoneClient implements ClientModInitializer {
 	private static final KeyMapping.Category KEYS = KeyMapping.Category.register(ResurgencePhone.id("keys"));
 	static final KeyMapping OPEN = new KeyMapping("key.resurgence_phone.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, KEYS);
 	static final KeyMapping STOW = new KeyMapping("key.resurgence_phone.stow", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, KEYS);
+	static final KeyMapping LOWER = new KeyMapping("key.resurgence_phone.lower", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_DOWN, KEYS);
+	static final KeyMapping HIGHER = new KeyMapping("key.resurgence_phone.higher", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UP, KEYS);
 
 	@Override
 	public void onInitializeClient() {
@@ -27,6 +29,8 @@ public final class PhoneClient implements ClientModInitializer {
 		Insta.load();
 		KeyBindingHelper.registerKeyBinding(OPEN);
 		KeyBindingHelper.registerKeyBinding(STOW);
+		KeyBindingHelper.registerKeyBinding(LOWER);
+		KeyBindingHelper.registerKeyBinding(HIGHER);
 		HudElementRegistry.addLast(ResurgencePhone.id("strip"), PhoneHud::render);
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
@@ -103,6 +107,8 @@ public final class PhoneClient implements ClientModInitializer {
 	private static void tick(Minecraft mc) {
 		while (OPEN.consumeClick()) take();
 		while (STOW.consumeClick()) stow();
+		while (LOWER.consumeClick()) PhoneView.lower(1);
+		while (HIGHER.consumeClick()) PhoneView.lower(-1);
 		PhoneView.tick();
 		Friends.tick();
 		Games.tick();

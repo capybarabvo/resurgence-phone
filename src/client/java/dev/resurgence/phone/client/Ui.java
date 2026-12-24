@@ -23,7 +23,11 @@ import net.minecraft.resources.Identifier;
  */
 final class Ui {
 	static final int W = 160, H = 320, S = 3;
-	static final Identifier TEXTURE = ResurgencePhone.id("screen");
+	final Identifier id;
+
+	Ui(String name) {
+		id = ResurgencePhone.id(name);
+	}
 
 	/** A picture behind the screen, in screen units. */
 	record Quad(Identifier texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1) {}
@@ -59,7 +63,7 @@ final class Ui {
 		quads = building;
 		if (texture == null) {
 			texture = new Glass();
-			Minecraft.getInstance().getTextureManager().register(TEXTURE, texture);
+			Minecraft.getInstance().getTextureManager().register(id, texture);
 		}
 		Pictures.copy(image, texture.getPixels(), false);
 		texture.upload();
@@ -180,6 +184,23 @@ final class Ui {
 		});
 	}
 
+	/** A part of a picture in a box with round corners. */
+	void cut(BufferedImage img, int sx, int sy, int sw, int sh, double x, double y, double w, double h, double r) {
+		java.awt.geom.AffineTransform t = java.awt.geom.AffineTransform.getTranslateInstance(x * S - sx * w * S / sw, y * S - sy * h * S / sh);
+		t.scale(w * S / sw, h * S / sh);
+		java.awt.Shape old = g.getClip();
+		g.clip(new java.awt.geom.RoundRectangle2D.Double(x * S, y * S, w * S, h * S, r * 2 * S, r * 2 * S));
+		g.drawImage(img, t, null);
+		g.setClip(old);
+	}
+
+	/** The coloured ring of a story that was not seen yet. */
+	void glow(double cx, double cy, double r, double thick) {
+		g.setPaint(new GradientPaint(px(cx - r), px(cy + r), new Color(0xFFB020), px(cx + r), px(cy - r), new Color(0xD61FC0)));
+		g.setStroke(new java.awt.BasicStroke((float) (thick * S)));
+		g.drawOval(px(cx - r), px(cy - r), px(r * 2), px(r * 2));
+	}
+
 	void ring(double cx, double cy, double r, double thick, int argb) {
 		g.setColor(new Color(argb, true));
 		g.setStroke(new java.awt.BasicStroke((float) (thick * S)));
@@ -239,10 +260,12 @@ final class Ui {
 	}
 
 	private java.awt.geom.Path2D[] outside;
+	private double roundness;
 
 	/** Paints everything outside the round corners of the glass. */
 	void corners(double r, int argb) {
-		if (outside == null) {
+		if (outside == null || roundness != r) {
+			roundness = r;
 			outside = new java.awt.geom.Path2D[4];
 			for (int i = 0; i < 4; i++) {
 				double cx = i % 2 * W * S, cy = i / 2 * H * S, sx = i % 2 == 0 ? 1 : -1, sy = i / 2 == 0 ? 1 : -1, q = r * S, k = q * 0.4477;
