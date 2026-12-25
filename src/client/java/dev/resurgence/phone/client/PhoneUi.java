@@ -598,9 +598,9 @@ public final class PhoneUi {
 		if (MAIN.busy() || SIDE.busy() || now < due) return;
 		// half of that in the hand, where the game needs the time more
 		long gap = PhoneView.open() ? 0 : GAP * 2 - 1_000_000;
-		boolean moving = System.currentTimeMillis() < Math.max(Math.max(loudUntil, toastUntil) + 100, Math.max(flashUntil + 100, Math.max(appSince + 200, banner == null ? 0 : bannerUntil + 100)))
+		boolean moving = Island.moving() || System.currentTimeMillis() < Math.max(Math.max(loudUntil, toastUntil) + 100, Math.max(flashUntil + 100, Math.max(appSince + 200, banner == null ? 0 : bannerUntil + 100)))
 				|| shotAt > 0 || app == App.CLOCK && watchRuns || app == App.CODE && (Account.busy || Account.ask == Account.Ask.LOOKING) || app == App.ADD && (!Bridge.ready() || lookAt > 0) || app == App.AUDIO && Devices.test != Devices.Test.OFF || app == App.FILM && Film.playing || InstaUi.animated() || Ai.animated() || app == App.WEB && Craftware.writes() || GamesUi.animated() || Fx.running() || CallClient.state == CallClient.State.RINGING || CallClient.state == CallClient.State.INCOMING;
-		if (app == App.LOCK && sinceDraw > 250_000_000L) dirty = true;
+		if ((app == App.LOCK || Tunes.playing()) && sinceDraw > 250_000_000L) dirty = true;
 		boolean need = SIDE.click || ui.click || ui.release || (dirty || hoverDirty || Math.abs(glide) > 0.2) && sinceDraw > gap || moving && sinceDraw > (GamesUi.fast() || InstaUi.animated() ? gap : GAP * 2 - 1_000_000) || sinceDraw > 1_000_000_000L;
 		if (!need) return;
 		boolean clicked = ui.click;
@@ -682,6 +682,7 @@ public final class PhoneUi {
 		wallpaper();
 		// the notification lies above the app, so it gets the click first
 		loudness();
+		Island.take();
 		Note hit = banner != null && app != App.LOCK && app != App.CALL && ui.clicked(ui.w / 2 - 75, 17, 150, 28) ? banner : null;
 		switch (app) {
 			case LOCK -> lockScreen();
@@ -751,6 +752,7 @@ public final class PhoneUi {
 		}
 		if (System.currentTimeMillis() < flashUntil) ui.fill(0xC0FFFFFF);
 		Phones.cut(ui);
+		Island.draw();
 		ui.corners(Phones.now().corner(), 0xFF080809);
 		if (hit != null) follow(hit);
 		ui.end();
@@ -884,7 +886,7 @@ public final class PhoneUi {
 		}
 		if (app == App.CAMERA) return;
 		int ink = onPicture() ? WHITE : INK;
-		if (CallClient.active() && app != App.CALL) {
+		if (CallClient.active() && app != App.CALL && ui.lie) { // a phone that stands has the island
 			// green time during a call, as on every phone
 			ui.round(7, 3.5, 36, 10, 5, CallClient.sharing ? RED : GREEN);
 			ui.icon(CallClient.sharing ? "share" : "call", 13, 8.5, 1.8, WHITE);
@@ -1122,7 +1124,15 @@ public final class PhoneUi {
 		ui.center(now.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)), 80, 42, 2.2, WHITE);
 		ui.center(now.format(DateTimeFormatter.ofPattern("HH:mm")), 80, 56, 14, WHITE);
 		double y = ui.lie ? 24 : 110;
-		for (Note n : notes.stream().limit(ui.lie ? 4 : 5).toList()) {
+		boolean song = !Tunes.PAGE.text("song").isEmpty();
+		if (song) {
+			if (Island.card(ui.lie ? 168 : 8, y)) {
+				go(App.TUNES);
+				return;
+			}
+			y += 37;
+		}
+		for (Note n : notes.stream().limit((ui.lie ? 4 : 5) - (song ? 1 : 0)).toList()) {
 			if (card(n, ui.lie ? 168 : 8, y, 144)) {
 				follow(n);
 				return;
@@ -2319,6 +2329,7 @@ public final class PhoneUi {
 			go(App.VOICE);
 			return;
 		}
+		if (row(18, "rec", GREEN, "music", tr(s.musicPc ? "music.pc" : "music.phone"))) Tunes.swap();
 		if (row(15, "lock", 0xFF5E8BA8, "lockeach", tr(s.lockEach ? "lock.each" : "lock.once"))) {
 			s.lockEach = !s.lockEach;
 			changed = true;
@@ -2347,7 +2358,7 @@ public final class PhoneUi {
 		}
 	}
 
-	private static final int ROWS = 18;
+	private static final int ROWS = 19;
 	private static int taps;
 	private static final String VERSION = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(dev.resurgence.phone.ResurgencePhone.ID)
 			.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("");

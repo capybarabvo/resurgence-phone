@@ -373,15 +373,38 @@ final class Tube {
 		PhoneUi.dirty();
 	}
 
+	/**
+	 * After about a minute YouTube sends no more of a video to a browser without a window, also to one that nobody has
+	 * changed. A normal window, with the same account and nothing attached, has no such limit: the video goes on there.
+	 */
+	private static void watch() {
+		String url = place().replace("//m.", "//www.");
+		close();
+		state = State.SIGNING;
+		watching = true;
+		window = account("browser", "--app=" + url, () -> {
+			window = null;
+			watching = false;
+			state = State.OFF;
+			PhoneUi.dirty();
+		}, "--window-size=800,520", "--autoplay-policy=no-user-gesture-required");
+		PhoneUi.dirty();
+	}
+
+	/** The window is for a video, not for an account. */
+	private static boolean watching;
+
 	/** Opens this page in such a window, with one of the folders; tells the game when the player has closed it. */
-	static Browser account(String name, String url, Runnable closed) {
+	static Browser account(String name, String url, Runnable closed, String... more) {
 		Path home = Store.root();
 		Browser w = new Browser(() -> {});
 		Thread t = new Thread(() -> {
 			try {
 				Path dir = folder(w, home, name);
-				w.process = new ProcessBuilder(places().getFirst().toString(), "--user-data-dir=" + dir.toAbsolutePath(), "--no-first-run", "--no-default-browser-check", "--new-window",
-						url)
+				List<String> line = new ArrayList<>(List.of(places().getFirst().toString(), "--user-data-dir=" + dir.toAbsolutePath(), "--no-first-run", "--no-default-browser-check", "--new-window"));
+				line.addAll(List.of(more));
+				line.add(url);
+				w.process = new ProcessBuilder(line)
 						.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
 				w.process.waitFor();
 			} catch (IOException | InterruptedException e) {
@@ -676,12 +699,12 @@ final class Tube {
 			BufferedImage face = Pictures.own("app/craftube");
 			if (face != null) ui.app("craftube", face, mid - 20, y, 40, 10);
 			boolean signing = state == State.SIGNING;
-			List<String> lines = ui.wrap(PhoneUi.tr(state == State.FAILED ? "tube.failed" : signing ? "tube.signing" : "tube.opening"), 146, 2.2);
+			List<String> lines = ui.wrap(PhoneUi.tr(state == State.FAILED ? "tube.failed" : watching ? "tube.watching" : signing ? "tube.signing" : "tube.opening"), 146, 2.2);
 			for (int i = 0; i < lines.size(); i++) ui.center(lines.get(i), mid, y + 50 + i * 9, 2.2, 0xFFFFFFFF);
 			double under = y + 62 + lines.size() * 9;
 			if (state == State.FAILED && PhoneUi.button(PhoneUi.tr("tube.again"), mid, under, 116, PhoneUi.accent())) open();
 			else if (state == State.FAILED && PhoneUi.button(PhoneUi.tr("tube.outside"), mid, under + 22, 116, 0xFF3A3C44)) outside();
-			else if (signing && window != null && window.process != null && PhoneUi.button(PhoneUi.tr("tube.signed"), mid, under, 116, PhoneUi.accent())) closeWindow(window.process);
+			else if (signing && window != null && window.process != null && PhoneUi.button(PhoneUi.tr(watching ? "tube.back" : "tube.signed"), mid, under, 116, PhoneUi.accent())) closeWindow(window.process);
 			return;
 		}
 		// the page has the shape of the glass when the phone lies, and of the room between the two bars when it stands
@@ -707,6 +730,11 @@ final class Tube {
 				helped = 0;
 			}
 			if (ui.hover(mid - 74, top, 148, 82)) return;
+		}
+		if (!refused() && PhoneView.open() && last.contains("/watch?") && (seen.stuck > 2500 || System.currentTimeMillis() - helped < 8000)
+				&& PhoneUi.button(PhoneUi.tr("tube.window"), ui.w / 2, ui.lie ? 24 : 130, 130, PhoneUi.accent())) {
+			watch();
+			return;
 		}
 		if (shorts() && PhoneView.open()) {
 			double sx = ui.lie ? ui.w - 8 : 16, sy = ui.lie ? 60 : 130;

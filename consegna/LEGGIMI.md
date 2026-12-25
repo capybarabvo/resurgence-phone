@@ -1,12 +1,12 @@
-# Resurgence Phone 4.7.0 · Minecraft Fabric
+# Resurgence Phone 5.0.0 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-4.7.0.jar` | 21 |
-| 26.2 | `resurgence-phone-4.7.0+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-5.0.0.jar` | 21 |
+| 26.2 | `resurgence-phone-5.0.0+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 
@@ -155,11 +155,13 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - Per sfide e classifiche dovete avere **entrambi** almeno la 3.0, per la classifica di Minecart Surfers la 3.1. Con chi ha la 2.x funzionano solo chiamate e messaggi.
 
 ## Interfaccia
-- L'app **CrafTube** apre la home di YouTube dentro il telefono e guardi i video da lì, senza annunci. Rimetti il telefono in mano mentre un video va e si gira in orizzontale. Serve Chrome, Edge o Brave installato, altrimenti si apre nel browser. Il volume è quello del telefono, insieme a quello principale di Minecraft. I video partono a 1080p, fino a 60 immagini al secondo se il video le ha e il PC ce la fa. Il pulsante in basso a destra mostra solo il video. Con l'ingranaggio del video puoi scegliere una qualità più alta, se c'è. Mentre un video va, il gioco perde un po' di FPS.
+- L'app **CrafTube** apre la home di YouTube dentro il telefono e guardi i video da lì, senza annunci. Rimetti il telefono in mano mentre un video va e si gira in orizzontale. Serve Chrome, Edge o Brave installato, altrimenti si apre nel browser. Il volume è quello del telefono, insieme a quello principale di Minecraft. I video partono a 1080p, fino a 60 immagini al secondo se il video le ha e il PC ce la fa. Il pulsante in basso a destra mostra solo il video. Con l'ingranaggio del video puoi scegliere una qualità più alta, se c'è. Mentre un video va, il gioco perde un po' di FPS. YouTube smette di mandare i video dopo circa un minuto: il telefono riparte da solo dopo qualche secondo, oppure premi **Continua in una finestra** e il video va avanti in una finestra normale (lì gli annunci possono uscire).
 - **Accedere a Google:** nell'app premi **Accedi**. Si apre una finestra normale di Chrome o Edge, perché Google non permette l'accesso dentro il telefono. Entra lì, poi chiudi la finestra o premi **Ho finito**: il telefono riparte da solo. La mod non vede la password. L'accesso resta nella cartella del telefono, su questo PC.
 - **Shorts:** due frecce sullo schermo passano al video dopo o prima. Vanno anche la rotella e il tasto **Fine**, che si cambia nei comandi di Minecraft.
 - A volte YouTube smette di mandare il video, perché quello del telefono non è un browser normale. Il telefono ricarica la pagina e riparte dallo stesso punto dopo qualche secondo. Se non basta te lo dice, e puoi riprovare o aprire il video nel tuo browser.
 - L'app **CrafTunes** è il vero Spotify dentro il telefono: premi **Accedi**, entra col tuo account nella finestra che si apre e poi chiudila. La musica continua a telefono in tasca, il tasto **Fine** passa alla canzone dopo, si ferma se parte un video e si abbassa durante le chiamate. Con Premium non ci sono annunci; con un account gratuito il telefono nasconde i riquadri pubblicitari e azzera il volume degli annunci, ma la canzone riparte solo quando finiscono. Serve Chrome, Edge o Brave.
+- **Dynamic Island**: col telefono in verticale la pillola in alto mostra la canzone o la chiamata in corso. Toccala per copertina, titolo e tasti. La canzone è anche sulla schermata di blocco, e col telefono in tasca il titolo esce in alto quando cambia.
+- **Musica di CrafTunes** (Impostazioni): con **Dall'app Spotify del PC** suona l'app Spotify installata sul PC e il telefono fa da telecomando. Così il telefono non carica la protezione anticopia, che probabilmente ferma i registratori come NVIDIA Instant Replay. Non è ancora confermato che basti. Di base è spenta.
 - L'app **Craftware** è il browser: scrivi nella barra Resurgence e cerca con Google, oppure scrivi un indirizzo. Se Google chiede se sei una persona rispondi lì, oppure usa il pulsante **Cerca con Bing**. Alcuni siti non si aprono nel telefono.
 - L'app **AI** risponde alle domande scritte, per iscritto e a voce. In **Impostazioni → Voce dell'AI** scegli voce, tono e velocità. È gratuita: 40 domande al giorno per giocatore, e un limite in comune per tutti. Le domande passano dal ponte e dall'AI di Cloudflare; il telefono non le salva. Può sbagliare e non conosce le notizie di oggi.
 - Nelle **videochiamate** ingrandisci con la rotella o con la barra a destra, fino a 50x.

@@ -4,6 +4,21 @@ import static dev.resurgence.phone.client.PhoneUi.*;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import dev.resurgence.phone.ResurgencePhone;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import javax.imageio.ImageIO;
 
 /**
  * CrafTunes: the site of Spotify with the account of the player, in the shape of a phone. The music goes on while the
@@ -27,9 +42,12 @@ final class Tunes extends Page {
 			html.rpLib #Desktop_LeftSidebar_Id nav,html.rpLib #Desktop_LeftSidebar_Id nav>div{width:100%!important}
 			aside[data-testid=now-playing-bar]{min-width:0!important}
 			[data-testid=signup-bar]{padding:6px 12px!important}
-			aside[data-testid=now-playing-bar]>div:last-child>div{flex-wrap:wrap!important;height:auto!important;row-gap:4px}
-			aside[data-testid=now-playing-bar]>div:last-child>div>div:nth-child(-n+2){width:100%!important;flex:0 0 100%!important}
-			aside[data-testid=now-playing-bar]>div:last-child>div>div:nth-child(3){display:none!important}
+			aside[data-testid=now-playing-bar],aside[data-testid=now-playing-bar] :has([rp-bar]){height:auto!important;min-width:0!important}
+			[rp-bar]{display:flex!important;flex-flow:row wrap!important;height:auto!important;min-width:0!important;width:100%!important;row-gap:6px!important;box-sizing:border-box!important}
+			[rp-part]{flex:0 0 100%!important;width:100%!important;min-width:0!important;max-width:none!important;margin:0!important;box-sizing:border-box!important}
+			[rp-part=play]{display:flex!important;justify-content:center!important}
+			[rp-part=play] [data-testid=player-controls]{width:100%!important;max-width:none!important;min-width:0!important}
+			[rp-part=more]{display:none!important}
 			}
 			#global-nav-bar a[href*="/download"],[data-testid=upgrade-button],[data-testid=ad-slot-container],[data-testid=embedded-ad],[data-testid=leaderboard-ad-element],[data-testid=hpto-container],[data-testid=test-ad-container]{display:none!important}
 			""";
@@ -49,8 +67,20 @@ final class Tunes extends Page {
 			(()=>{const W=window,C=document.documentElement.classList,a=document.activeElement,q=s=>document.querySelector(s);
 			const ad=!!q('[data-testid=context-item-info-ad-subtitle],[data-testid=now-playing-widget] [data-testid*="ad-"]')||/^(spotify\\s.\\s)?(advertisement|pubblicit|annuncio)/i.test(document.title);
 			if(W.rpLoud)W.rpLoud(ad?0:%s);
+			// the parts of the bar below, whatever is around them: the song, its buttons, and the rest (lyrics, queue, device, loudness)
+			const song=q('[data-testid=now-playing-widget]'),keys=q('[data-testid=player-controls]');
+			if(song&&keys){let b=song;while(!b.contains(keys))b=b.parentElement;b.setAttribute('rp-bar','');for(const k of b.children)k.setAttribute('rp-part',k.contains(song)?'song':k.contains(keys)?'play':'more')}
+			// what plays; with the music in the app of the computer the browser itself does not know it, the bar does
+			const md=navigator.mediaSession&&navigator.mediaSession.metadata,info=(k,own)=>{const e=q('[data-testid=context-item-info-'+k+']');return (own||e&&e.textContent||'').trim().slice(0,200)};
 			if(C.contains('rpLib')&&W.rpAt!==location.href)C.remove('rpLib');
-			return JSON.stringify({url:location.href,types:!!a&&(a.tagName==='INPUT'&&a.type!=='range'&&a.type!=='checkbox'||a.tagName==='TEXTAREA'||a.isContentEditable),plays:!!W.rpM&&[...W.rpM].some(m=>!m.paused&&!m.ended),lib:C.contains('rpLib'),search:location.pathname.startsWith('/search'),ad})})()""";
+			return JSON.stringify({url:location.href,types:!!a&&(a.tagName==='INPUT'&&a.type!=='range'&&a.type!=='checkbox'||a.tagName==='TEXTAREA'||a.isContentEditable),song:ad?'':info('title',md&&md.title),artist:info('subtitles',md&&md.artist),cover:md&&md.artwork.length?md.artwork[md.artwork.length-1].src:(q('[data-testid=now-playing-widget] img')||{src:''}).src,
+			plays:!!W.rpM&&[...W.rpM].some(m=>!m.paused&&!m.ended)||/paus/i.test((q('[data-testid=control-button-playpause]')||{ariaLabel:''}).ariaLabel),lib:C.contains('rpLib'),search:location.pathname.startsWith('/search'),ad})})()""";
+
+	/**
+	 * With the music in the app of the computer the page never asks for the protection of the songs, so the browser does not
+	 * load it: recorders like Instant Replay of NVIDIA stop when a program has it. The page alone cannot play then.
+	 */
+	private static final String SILENT = "Navigator.prototype.requestMediaKeySystemAccess=()=>Promise.reject(new DOMException('','NotSupportedError'));";
 
 	private static String last = FRONT;
 	private static int asks;
@@ -67,7 +97,8 @@ final class Tunes extends Page {
 
 	@Override
 	String script() {
-		return SCRIPT;
+		// the button that chooses the device is among the ones that a phone hides
+		return Store.settings.musicPc ? SILENT + SCRIPT.replace("more]{display:none", "more]{display:flex!important;justify-content:center") : SCRIPT;
 	}
 
 	@Override
@@ -82,12 +113,54 @@ final class Tunes extends Page {
 
 	@Override
 	void saw(JsonObject o) {
+		song();
 		// the page passes there by itself for a moment too
 		asks = url().matches("https://(accounts\\.spotify\\.com/([a-zA-Z-]+/)?(v\\d+/)?login|www\\.spotify\\.com/([a-zA-Z-]+/)?signup).*") ? asks + 1 : 0;
 		if (asks > 1) {
 			asks = 0;
 			signIn("https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F");
 		} else if (url().startsWith(FRONT)) last = url();
+	}
+
+	/** Where the music comes from; the page starts again, because it is told only at its start. */
+	static void swap() {
+		boolean pc = !Store.settings.musicPc;
+		if (pc && program() == null) {
+			toast(tr("music.none"));
+			return;
+		}
+		Store.settings.musicPc = pc;
+		Store.saveSettings();
+		PAGE.close();
+		if (pc) toast(tr("music.how"));
+	}
+
+	/** How the app of Spotify starts without its window in front; null when it is not on this computer. */
+	private static List<String> program() {
+		String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
+		if (os.contains("mac")) return Files.exists(Path.of("/Applications/Spotify.app")) ? List.of("open", "-gja", "Spotify") : null;
+		if (!os.contains("win")) return Files.exists(Path.of("/usr/bin/spotify")) ? List.of("/usr/bin/spotify") : null;
+		String roaming = System.getenv("APPDATA"), local = System.getenv("LOCALAPPDATA");
+		// the one of the site, then the one of the store, which is a link that Java cannot follow
+		if (roaming != null && Files.exists(Path.of(roaming, "Spotify", "Spotify.exe"))) return List.of(Path.of(roaming, "Spotify", "Spotify.exe").toString(), "--minimized");
+		if (local != null && Files.exists(Path.of(local, "Microsoft", "WindowsApps", "Spotify.exe"), LinkOption.NOFOLLOW_LINKS)) return List.of(Path.of(local, "Microsoft", "WindowsApps", "Spotify.exe").toString(), "--minimized");
+		return null;
+	}
+
+	private static void startProgram() {
+		// a second start would bring its window in front of the game
+		if (ProcessHandle.allProcesses().anyMatch(p -> p.info().command().orElse("").toLowerCase(Locale.ROOT).matches(".*[/\\\\]spotify(\\.exe)?"))) return;
+		List<String> line = program();
+		if (line == null) {
+			toast(tr("music.none"));
+			return;
+		}
+		try {
+			new ProcessBuilder(line).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+		} catch (IOException e) {
+			ResurgencePhone.LOG.warn("Cannot start Spotify", e);
+			toast(tr("music.none"));
+		}
 	}
 
 	static boolean playing() {
@@ -101,8 +174,46 @@ final class Tunes extends Page {
 		video = Tube.playing();
 	}
 
+	/** The picture of the song, when it has arrived. */
+	static volatile BufferedImage cover;
+	private static volatile String coverOf = "";
+	private static String heard = "";
+	private static HttpClient http;
+
+	private static void song() {
+		String from = PAGE.text("cover"), now = PAGE.text("song") + "\n" + PAGE.text("artist");
+		if (!from.equals(coverOf)) {
+			coverOf = from;
+			cover = null;
+			if (from.matches("https://[a-z0-9-]+\\.(scdn\\.co|spotifycdn\\.com)/[\\w/.-]+")) {
+				if (http == null) http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+				http.sendAsync(HttpRequest.newBuilder(URI.create(from)).timeout(Duration.ofSeconds(12)).build(), HttpResponse.BodyHandlers.ofByteArray()).thenAccept(r -> {
+					try {
+						BufferedImage img = r.statusCode() == 200 ? ImageIO.read(new ByteArrayInputStream(r.body())) : null;
+						if (from.equals(coverOf)) cover = img;
+						dirty();
+					} catch (IOException e) {
+						ResurgencePhone.LOG.debug("Cover of the song", e);
+					}
+				});
+			}
+		}
+		if (!playing() || PAGE.text("song").isEmpty() || now.equals(heard)) return;
+		heard = now;
+		// with the phone away the song is told at the top of the game; a message that is there now stays
+		if (!PhoneView.out() && PhoneHud.current() == null) PhoneHud.notice(new Note("play", 0xFF1DB954, PAGE.text("song"), PAGE.text("artist"), App.TUNES, null, null));
+	}
+
 	static void pause() {
-		if (playing()) PAGE.js("(()=>{const b=document.querySelector('[data-testid=control-button-playpause]');if(b)b.click();else window.rpM.forEach(m=>m.pause())})()");
+		if (playing()) toggle();
+	}
+
+	static void toggle() {
+		PAGE.js("(()=>{const b=document.querySelector('[data-testid=control-button-playpause]');if(b)b.click();else window.rpM.forEach(m=>m.pause())})()");
+	}
+
+	static void previous() {
+		PAGE.js("document.querySelector('[data-testid=control-button-skip-back]')?.click()");
 	}
 
 	/** The song after this one. */
@@ -127,7 +238,10 @@ final class Tunes extends Page {
 
 	static void draw() {
 		ui.fill(DARK);
-		if (PAGE.state == State.OFF && PhoneView.visible()) PAGE.open(last);
+		if (PAGE.state == State.OFF && PhoneView.visible()) {
+			if (Store.settings.musicPc) startProgram();
+			PAGE.open(last);
+		}
 		boolean on = PAGE.state == State.ON;
 		if (ui.lie) {
 			PAGE.draw(ui, ui.left, 16, ui.full, ui.h - 28, last);

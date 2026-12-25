@@ -69,6 +69,8 @@ public final class Store {
 		public String aiVoice = "";
 		public int aiTone = 100, aiSpeed = 100;
 		public boolean aiSpeaks = true;
+		/** The music of CrafTunes comes from the app of Spotify on this computer, and the phone only commands it. */
+		public boolean musicPc;
 	}
 
 	public static final class Message {

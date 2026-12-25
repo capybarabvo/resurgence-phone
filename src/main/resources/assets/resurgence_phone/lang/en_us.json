@@ -514,5 +514,13 @@
   "resurgence_phone.ai.speed.0": "Slow",
   "resurgence_phone.ai.speed.1": "Normal",
   "resurgence_phone.ai.speed.2": "Fast",
-  "resurgence_phone.ai.speed.3": "Very fast"
+  "resurgence_phone.ai.speed.3": "Very fast",
+  "resurgence_phone.set.music": "CrafTunes music",
+  "resurgence_phone.music.phone": "From the phone",
+  "resurgence_phone.music.pc": "From the Spotify app of the PC",
+  "resurgence_phone.music.none": "Install the Spotify app on the PC first",
+  "resurgence_phone.music.how": "In CrafTunes choose the PC among the devices",
+  "resurgence_phone.tube.window": "Go on in a window",
+  "resurgence_phone.tube.watching": "The video goes on in the window. Close it to come back here.",
+  "resurgence_phone.tube.back": "Close the window"
 }

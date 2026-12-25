@@ -364,6 +364,10 @@ public class Pilot implements ClientModInitializer {
 				Account.startChange();
 				PhoneUi.go(PhoneUi.App.CODE);
 			}
+			case "musicpc" -> {
+				Tunes.swap();
+				say("musicpc " + Store.settings.musicPc + " toast=" + PhoneUi.toast);
+			}
 			case "lockeach" -> Store.settings.lockEach = arg.equals("on");
 			case "lock" -> PhoneUi.lock();
 			case "kind" -> Account.kind = Integer.parseInt(arg);
