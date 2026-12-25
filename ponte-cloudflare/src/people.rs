@@ -19,6 +19,9 @@ const COPIES: i64 = 10;
 const ADMIN: &str = "58b5d246a5ddc36426c65f933440083a9fbd808638362bff1c2efcff9d0b38d7";
 /// Things written on Instacraft in an hour.
 const MAX_WRITES: i64 = 400;
+/// Questions to the AI in a day: of one player, and of everybody, so that it stays near what Cloudflare gives for free.
+const MAX_ASKS: i64 = 40;
+const MAX_ASKS_ALL: i64 = 300;
 
 #[durable_object]
 pub struct People {
@@ -170,6 +173,13 @@ impl DurableObject for People {
                     .exec("SELECT id, name, link, sign FROM people WHERE low >= ? AND low < ? AND id != ? ORDER BY low LIMIT 12", vec![look.clone().into(), format!("{look}{{").into(), me.id.into()])?
                     .to_array()?;
                 Response::from_json(&found)
+            }
+            // asked by the worker before a question goes to the AI
+            "/v3/asks" => {
+                if self.count(&format!("q:{}", me.id), DAY)? > MAX_ASKS {
+                    return empty(429);
+                }
+                empty(if self.count("asks", DAY)? > MAX_ASKS_ALL { 503 } else { 200 })
             }
             // asked by the worker before something is written on Instacraft
             "/v3/check" => {

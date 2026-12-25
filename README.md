@@ -6,7 +6,7 @@ Uno smartphone per **Minecraft 1.21.11 e 26.2 (Fabric)**, solo lato client: il s
 - Amici da cercare per nome Minecraft o con un codice senza indirizzo IP, con richiesta da accettare
 - Un codice (PIN, password o parola) protegge il telefono di ogni account; i dati restano cambiando modpack
 - Telefono nella mano sinistra mentre si gioca e mentre Minecraft carica, in verticale o in orizzontale (tasto H), foto, selfie e video
-- Instacraft pubblico, YouTube nel telefono (CrafTube), musica in sottofondo (CrafTunes), notifiche in alto nello schermo
+- Instacraft pubblico, YouTube nel telefono (CrafTube), Spotify in sottofondo (CrafTunes), browser (Craftware), AI che risponde per iscritto e a voce, notifiche in alto nello schermo
 - Giochi con classifiche tra contatti e duelli: Minecart Surfers, scacchi, tris, forza 4, blackjack, snake e altri
 
 Istruzioni complete: [consegna/LEGGIMI.md](consegna/LEGGIMI.md)

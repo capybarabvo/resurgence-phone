@@ -65,6 +65,10 @@ public final class Store {
 		public String font = "";
 		/** Colours of its back and frame, 0 for the ones of the model. */
 		public int back, frame;
+		/** The voice of the AI, empty for the usual one of the language, with its tone and speed in percent; and if it speaks by itself. */
+		public String aiVoice = "";
+		public int aiTone = 100, aiSpeed = 100;
+		public boolean aiSpeaks = true;
 	}
 
 	public static final class Message {

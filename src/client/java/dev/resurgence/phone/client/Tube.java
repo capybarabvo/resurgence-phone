@@ -134,7 +134,7 @@ final class Tube {
 	private static String before = "";
 
 	/** A picture that waits for the next frame of the game; a newer one takes its place. */
-	private record Fresh(Browser from, ByteBuffer pixels, int w, int h) {
+	record Fresh(Browser from, ByteBuffer pixels, int w, int h) {
 		void free() {
 			STBImage.stbi_image_free(pixels);
 		}
@@ -142,7 +142,7 @@ final class Tube {
 
 	private static final AtomicReference<Fresh> FRESH = new AtomicReference<>();
 	private static Browser browser;
-	private static final ScheduledExecutorService WORKER = Executors.newSingleThreadScheduledExecutor(r -> {
+	static final ScheduledExecutorService WORKER = Executors.newSingleThreadScheduledExecutor(r -> {
 		Thread t = new Thread(r, "Resurgence Phone video page");
 		t.setDaemon(true);
 		return t;
@@ -159,6 +159,8 @@ final class Tube {
 		Process process;
 		FileChannel lock;
 		WebSocket socket;
+		/** Gets the pictures of the page, on the worker. */
+		java.util.function.Consumer<JsonObject> painter = p -> {};
 		private int last;
 		private CompletableFuture<?> sending = CompletableFuture.completedFuture(null);
 		private final Map<Integer, CompletableFuture<JsonObject>> waiting = new ConcurrentHashMap<>();
@@ -199,7 +201,11 @@ final class Tube {
 				if (answer != null) answer.complete(o.has("result") ? o.getAsJsonObject("result") : new JsonObject());
 			} else if (o.get("method").getAsString().equals("Page.screencastFrame")) {
 				JsonObject p = o.getAsJsonObject("params");
-				WORKER.execute(() -> picture(this, p));
+				WORKER.execute(() -> painter.accept(p));
+			} else if (o.get("method").getAsString().equals("Page.javascriptDialogOpening")) {
+				// nobody could see the question, and the page waits for the answer
+				String kind = o.getAsJsonObject("params").get("type").getAsString();
+				call("Page.handleJavaScriptDialog", Map.of("accept", kind.equals("alert") || kind.equals("beforeunload")));
 			}
 		}
 
@@ -268,7 +274,7 @@ final class Tube {
 
 
 	/** The decoder of the game: more than twice as fast as the one of Java, that is too slow for 60 of these a second. */
-	private static Fresh decode(Browser b, byte[] jpeg) throws IOException {
+	static Fresh decode(Browser b, byte[] jpeg) throws IOException {
 		ByteBuffer in = MemoryUtil.memAlloc(jpeg.length);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			IntBuffer w = stack.mallocInt(1), h = stack.mallocInt(1), c = stack.mallocInt(1);
@@ -357,38 +363,43 @@ final class Tube {
 	 * the folder of the phone and nothing attached; when the player closes it the phone goes on, signed in.
 	 */
 	private static void signIn() {
-		Browser b = browser;
 		close();
 		state = State.SIGNING;
+		window = account("browser", "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26next%3D%252F", () -> {
+			window = null;
+			state = State.OFF; // the app opens it again when somebody looks
+			PhoneUi.dirty();
+		});
+		PhoneUi.dirty();
+	}
+
+	/** Opens this page in such a window, with one of the folders; tells the game when the player has closed it. */
+	static Browser account(String name, String url, Runnable closed) {
 		Path home = Store.root();
+		Browser w = new Browser(() -> {});
 		Thread t = new Thread(() -> {
-			Browser w = new Browser(() -> {});
 			try {
-				Path dir = folder(w, home, "browser");
-				w.process = window = new ProcessBuilder(places().getFirst().toString(), "--user-data-dir=" + dir.toAbsolutePath(), "--no-first-run", "--no-default-browser-check", "--new-window",
-						"https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26next%3D%252F")
+				Path dir = folder(w, home, name);
+				w.process = new ProcessBuilder(places().getFirst().toString(), "--user-data-dir=" + dir.toAbsolutePath(), "--no-first-run", "--no-default-browser-check", "--new-window",
+						url)
 						.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
 				w.process.waitFor();
 			} catch (IOException | InterruptedException e) {
 				ResurgencePhone.LOG.warn("Cannot open the window for the account", e);
 			}
 			if (w.lock != null) w.unlock();
-			Minecraft.getInstance().execute(() -> {
-				state = State.OFF; // the app opens it again when somebody looks
-				PhoneUi.dirty();
-			});
+			Minecraft.getInstance().execute(closed);
 		}, "Resurgence Phone account window");
 		t.setDaemon(true);
 		t.start();
-		PhoneUi.dirty();
+		return w;
 	}
 
 	/** The window where the player signs in. */
-	private static volatile Process window;
+	private static Browser window;
 
 	/** As with its own cross: a browser that is killed would forget who has just signed in. */
-	private static void closeWindow() {
-		Process w = window;
+	static void closeWindow(Process w) {
 		if (!System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("win")) {
 			w.destroy();
 			return;
@@ -435,6 +446,7 @@ final class Tube {
 		WORKER.execute(() -> before = "");
 		Browser[] self = {null};
 		Browser b = self[0] = new Browser(() -> gone(self[0]));
+		b.painter = p -> picture(b, p);
 		try {
 			// on a laptop the slow graphics card is already busy with the window of the game: there a video has half of its pictures
 			String version = launch(b, exe, home, "browser", "--window-size=1000,1000", "--force-device-scale-factor=2.6667", "--force_high_performance_gpu");
@@ -470,6 +482,12 @@ final class Tube {
 		line.addAll(List.of(more));
 		line.add("about:blank");
 		b.process = new ProcessBuilder(line).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+		// the game can end while the browser is still starting, before anybody could close it
+		Process started = b.process;
+		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+			started.descendants().forEach(ProcessHandle::destroy);
+			started.destroy();
+		}, "Resurgence Phone browser"));
 		long limit = System.currentTimeMillis() + 20_000;
 		while (!Files.exists(port) || Files.readAllLines(port).size() < 2) {
 			if (System.currentTimeMillis() > limit || !b.process.isAlive()) throw new IOException("The browser does not start");
@@ -553,8 +571,8 @@ final class Tube {
 		// in the hand there are no buttons to press: a video that plays is seen alone
 		boolean wide = PhoneUi.wide(), only = seen.w > 0 && (PhoneView.open() ? full : seen.plays && (wide || seen.w < seen.h));
 		int high = Minecraft.getInstance().getWindow().getHeight(), fine = !PhoneView.open() || high <= 800 ? 960 : Math.min(most, high <= 1200 ? 1280 : 1920);
-		// a page that was still loading when the phone turned sends nothing: it is asked again. The same for a video without pictures
-		if (wide != lying || only != alone || fine != size || (blank || shownWide != wide) && now - shaped > 1500 || seen.plays && seen.stuck == 0 && now - Math.max(framed, shaped) > 3000) {
+		// a page that was still loading when the phone turned sends nothing: it is asked again. The same when no picture comes: the browser can stop at the first one, before the page is there
+		if (wide != lying || only != alone || fine != size || (blank || shownWide != wide) && now - shaped > 1500 || (here || seen.plays && seen.stuck == 0) && now - Math.max(framed, shaped) > 3000) {
 			shaped = now;
 			size = fine;
 			lying = wide;
@@ -663,7 +681,7 @@ final class Tube {
 			double under = y + 62 + lines.size() * 9;
 			if (state == State.FAILED && PhoneUi.button(PhoneUi.tr("tube.again"), mid, under, 116, PhoneUi.accent())) open();
 			else if (state == State.FAILED && PhoneUi.button(PhoneUi.tr("tube.outside"), mid, under + 22, 116, 0xFF3A3C44)) outside();
-			else if (signing && window != null && PhoneUi.button(PhoneUi.tr("tube.signed"), mid, under, 116, PhoneUi.accent())) closeWindow();
+			else if (signing && window != null && window.process != null && PhoneUi.button(PhoneUi.tr("tube.signed"), mid, under, 116, PhoneUi.accent())) closeWindow(window.process);
 			return;
 		}
 		// the page has the shape of the glass when the phone lies, and of the room between the two bars when it stands
@@ -767,10 +785,13 @@ final class Tube {
 	}
 
 	static void key(String name, int code) {
-		if (browser == null) return;
+		if (browser != null) press(browser, name, code);
+	}
+
+	static void press(Browser b, String name, int code) {
 		for (String type : new String[] {"rawKeyDown", "char", "keyUp"}) {
 			if (type.equals("char") && code != 13) continue;
-			browser.call("Input.dispatchKeyEvent", Map.of("type", type, "key", name, "code", name, "windowsVirtualKeyCode", code, "text", type.equals("char") ? "\r" : ""));
+			b.call("Input.dispatchKeyEvent", Map.of("type", type, "key", name, "code", name, "windowsVirtualKeyCode", code, "text", type.equals("char") ? "\r" : ""));
 		}
 	}
 

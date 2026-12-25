@@ -21,7 +21,7 @@ import net.minecraft.world.entity.player.PlayerSkin;
 public final class PhoneUi {
 	private PhoneUi() {}
 
-	enum App { LOCK, HOME, CALLS, CONTACTS, MESSAGES, CHAT, CAMERA, ALBUM, PHOTO, SEND, CLOCK, SETTINGS, CALL, ADD, INSTA, IPOST, ICOMMENTS, IPROFILE, SHADE, DIAL, GAMES, GAME, DUELS, BOARD, RANK, FILM, GROUP, GATHER, AUDIO, UPDATE, MODEL, COLOR, TUBE, CODE, IREELS, ISEARCH, IACTIVITY, ISTORY, ADMIN, FONT, TUNES }
+	enum App { LOCK, HOME, CALLS, CONTACTS, MESSAGES, CHAT, CAMERA, ALBUM, PHOTO, SEND, CLOCK, SETTINGS, CALL, ADD, INSTA, IPOST, ICOMMENTS, IPROFILE, SHADE, DIAL, GAMES, GAME, DUELS, BOARD, RANK, FILM, GROUP, GATHER, AUDIO, UPDATE, MODEL, COLOR, TUBE, CODE, IREELS, ISEARCH, IACTIVITY, ISTORY, ADMIN, FONT, TUNES, WEB, AI, VOICE }
 
 	private record Person(UUID id, String name, boolean online) {}
 	/** Ref is the match a notification of the games is about. */
@@ -128,9 +128,12 @@ public final class PhoneUi {
 		if (app == App.AUDIO) Devices.stop();
 		if (next == App.AUDIO) Devices.refresh();
 		if (next == App.FONT) SmoothFont.look();
+		if (next == App.VOICE) Ai.wake();
 		if (app == App.TUBE && next != App.TUBE) Tube.pause();
 		if (next == App.TUBE) Tube.open();
-		if (next == App.TUNES) TunesUi.opened();
+		if (app == App.WEB && next != App.WEB) Craftware.leave();
+		if (app == App.AI && next != App.AI) Ai.hush();
+		if (app == App.CAMERA && next != App.CAMERA) zoom = 1; // a video call has its own
 		if (next == App.FILM) Film.open(photo);
 		app = next;
 		appSince = System.currentTimeMillis();
@@ -164,6 +167,7 @@ public final class PhoneUi {
 	}
 
 	static void callEnded() {
+		zoom = 1;
 		// with the phone away the missed call must stay marked as new
 		if (app == App.CALL) go(PhoneView.open() || PhoneView.held ? App.CALLS : App.LOCK);
 	}
@@ -382,12 +386,13 @@ public final class PhoneUi {
 		if (!ui.inside()) return true;
 		if (app == App.CAMERA) return ui.lie ? x > 24 && x < 236 && y < ui.h - 18 : y > 26 && y < 238 && x < 139;
 		if (app != App.CALL || CallClient.state == CallClient.State.INCOMING) return false;
+		if (zoomer != null && x > zoomer[0] && y > zoomer[1] && y < zoomer[2]) return false;
 		for (double[] b : silencers) if (Math.hypot(x - b[0], y - b[1]) < 9) return false;
 		return ui.lie ? y > 18 && y < 120 && x > 26 : y > 56 && y < 208;
 	}
 
 	static void wheel(double amount) {
-		if (app == App.CAMERA) {
+		if (app == App.CAMERA || app == App.CALL && CallClient.camera && CallClient.state != CallClient.State.INCOMING) {
 			setZoom(zoom * (float) Math.pow(1.12, amount));
 		} else {
 			ui.wheel += amount;
@@ -396,12 +401,16 @@ public final class PhoneUi {
 	}
 
 	static boolean typing() {
-		return app == App.TUBE && Tube.typing() || app == App.TUNES && TunesUi.typing() || app == App.ADMIN || app == App.CHAT || app == App.IPOST || app == App.ISEARCH || app == App.ICOMMENTS || app == App.DIAL || app == App.CODE || app == App.ADD || app == App.GATHER && !gatherMore;
+		return app == App.TUBE && Tube.typing() || app == App.TUNES && Tunes.PAGE.typing() || app == App.WEB && (Craftware.writes() || Craftware.PAGE.typing()) || app == App.AI || app == App.ADMIN || app == App.CHAT || app == App.IPOST || app == App.ISEARCH || app == App.ICOMMENTS || app == App.DIAL || app == App.CODE || app == App.ADD || app == App.GATHER && !gatherMore;
 	}
 
 	static void type(String s) {
 		if (app == App.TUBE) {
 			Tube.type(s);
+			return;
+		}
+		if (app == App.TUNES || app == App.WEB && !Craftware.writes()) {
+			(app == App.WEB ? Craftware.PAGE : Tunes.PAGE).type(s);
 			return;
 		}
 		if (app == App.DIAL) {
@@ -417,7 +426,7 @@ public final class PhoneUi {
 			dirty();
 			return;
 		}
-		int max = app == App.TUNES ? 60 : app == App.ADD ? 17 : app == App.GATHER ? 25 : app == App.CHAT ? Friends.MAX_TEXT : app == App.IPOST ? Insta.MAX_CAPTION : Insta.MAX_COMMENT;
+		int max = app == App.WEB ? 300 : app == App.AI ? Ai.MAX : app == App.ADD ? 17 : app == App.GATHER ? 25 : app == App.CHAT ? Friends.MAX_TEXT : app == App.IPOST ? Insta.MAX_CAPTION : Insta.MAX_COMMENT;
 		StringBuilder text = new StringBuilder(typed());
 		for (int cp : s.codePoints().toArray()) {
 			if (cp >= 32 && cp != 127 && text.length() < max - 1) text.appendCodePoint(cp);
@@ -427,7 +436,7 @@ public final class PhoneUi {
 
 	/** What is in the text field of this screen. */
 	private static String typed() {
-		return app == App.TUNES ? TunesUi.draft : app == App.ADD ? look : app == App.CHAT ? input.toString() : app == App.GATHER ? groupName : InstaUi.draft;
+		return app == App.WEB ? Craftware.draft : app == App.AI ? Ai.draft : app == App.ADD ? look : app == App.CHAT ? input.toString() : app == App.GATHER ? groupName : InstaUi.draft;
 	}
 
 	private static void written(String s) {
@@ -437,8 +446,10 @@ public final class PhoneUi {
 		} else if (app == App.ADD) {
 			look = s.replaceAll("[^A-Za-z0-9_]", "");
 			lookAt = System.currentTimeMillis() + 350;
-		} else if (app == App.TUNES) {
-			TunesUi.write(s);
+		} else if (app == App.WEB) {
+			Craftware.draft = s;
+		} else if (app == App.AI) {
+			Ai.draft = s;
 		} else if (app == App.GATHER) {
 			groupName = s;
 		} else {
@@ -450,6 +461,10 @@ public final class PhoneUi {
 	static void erase() {
 		if (app == App.TUBE) {
 			Tube.key("Backspace", 8);
+			return;
+		}
+		if (app == App.TUNES || app == App.WEB && !Craftware.writes()) {
+			(app == App.WEB ? Craftware.PAGE : Tunes.PAGE).key("Backspace", 8);
 			return;
 		}
 		if (app == App.DIAL || app == App.CODE) {
@@ -464,7 +479,9 @@ public final class PhoneUi {
 	static void enter() {
 		if (app == App.CHAT) sendText();
 		else if (app == App.TUBE) Tube.key("Enter", 13);
-		else if (app == App.TUNES) TunesUi.enter();
+		else if (app == App.TUNES) Tunes.PAGE.key("Enter", 13);
+		else if (app == App.WEB) Craftware.enter();
+		else if (app == App.AI) Ai.enter();
 		else if (app == App.CODE) confirm();
 		else if (app == App.ADD) lookAt = 1;
 		else if (app == App.DIAL) callNumber();
@@ -499,8 +516,12 @@ public final class PhoneUi {
 				if (!Tube.back()) go(App.HOME);
 			}
 			case TUNES -> {
-				if (!TunesUi.back()) go(App.HOME);
+				if (!Tunes.back()) go(App.HOME);
 			}
+			case WEB -> {
+				if (!Craftware.back()) go(App.HOME);
+			}
+			case VOICE -> go(Ai.voiceBack);
 			case DIAL -> go(App.CALLS);
 			case GAME, DUELS, BOARD, RANK -> GamesUi.back();
 			case IPOST, ICOMMENTS, IPROFILE, IREELS, ISEARCH, IACTIVITY, ISTORY -> {
@@ -556,7 +577,7 @@ public final class PhoneUi {
 		} else {
 			Lens.portrait = Lens.night = false;
 			Lens.filter = 0;
-			Lens.zoom = 1;
+			Lens.zoom = zoom;
 			Lens.width = PhoneView.lying() ? 720 : 360;
 			Lens.height = PhoneView.lying() ? 360 : 720;
 			Lens.fps = 20;
@@ -578,7 +599,7 @@ public final class PhoneUi {
 		// half of that in the hand, where the game needs the time more
 		long gap = PhoneView.open() ? 0 : GAP * 2 - 1_000_000;
 		boolean moving = System.currentTimeMillis() < Math.max(Math.max(loudUntil, toastUntil) + 100, Math.max(flashUntil + 100, Math.max(appSince + 200, banner == null ? 0 : bannerUntil + 100)))
-				|| shotAt > 0 || app == App.CLOCK && watchRuns || app == App.CODE && (Account.busy || Account.ask == Account.Ask.LOOKING) || app == App.ADD && (!Bridge.ready() || lookAt > 0) || app == App.AUDIO && Devices.test != Devices.Test.OFF || app == App.FILM && Film.playing || InstaUi.animated() || app == App.TUNES && TunesUi.animated() || GamesUi.animated() || Fx.running() || CallClient.state == CallClient.State.RINGING || CallClient.state == CallClient.State.INCOMING;
+				|| shotAt > 0 || app == App.CLOCK && watchRuns || app == App.CODE && (Account.busy || Account.ask == Account.Ask.LOOKING) || app == App.ADD && (!Bridge.ready() || lookAt > 0) || app == App.AUDIO && Devices.test != Devices.Test.OFF || app == App.FILM && Film.playing || InstaUi.animated() || Ai.animated() || app == App.WEB && Craftware.writes() || GamesUi.animated() || Fx.running() || CallClient.state == CallClient.State.RINGING || CallClient.state == CallClient.State.INCOMING;
 		if (app == App.LOCK && sinceDraw > 250_000_000L) dirty = true;
 		boolean need = SIDE.click || ui.click || ui.release || (dirty || hoverDirty || Math.abs(glide) > 0.2) && sinceDraw > gap || moving && sinceDraw > (GamesUi.fast() || InstaUi.animated() ? gap : GAP * 2 - 1_000_000) || sinceDraw > 1_000_000_000L;
 		if (!need) return;
@@ -697,7 +718,10 @@ public final class PhoneUi {
 			case COLOR -> color();
 			case FONT -> font();
 			case TUBE -> Tube.draw(ui);
-			case TUNES -> TunesUi.draw();
+			case TUNES -> Tunes.draw();
+			case WEB -> Craftware.draw();
+			case AI -> Ai.draw();
+			case VOICE -> Ai.voiceScreen();
 			case CODE -> code();
 			case IREELS -> InstaUi.reels();
 			case ISEARCH -> InstaUi.search();
@@ -1126,6 +1150,8 @@ public final class PhoneUi {
 		else if (tile("games", "games", 5, 0xFF5557E0, Games.waiting())) go(App.GAMES);
 		else if (tile("craftube", "craftube", 6, WHITE, 0)) go(App.TUBE);
 		else if (tile("craftunes", "craftunes", 7, WHITE, 0)) go(App.TUNES);
+		else if (tile("craftware", "craftware", 8, WHITE, 0)) go(App.WEB);
+		else if (tile("spark", "ai", 9, 0xFF7A4FE0, 0)) go(App.AI);
 	}
 
 	/** One of the sixteen places of a page: four rows of four, or two of eight. */
@@ -1134,7 +1160,7 @@ public final class PhoneUi {
 	}
 
 	/** Apps before the games on the home screen. */
-	private static final int APPS = 8;
+	private static final int APPS = 10;
 
 	private static int page;
 	private static double swipe = -1;
@@ -1195,7 +1221,7 @@ public final class PhoneUi {
 			color = java.awt.Color.HSBtoRGB((float) ((System.currentTimeMillis() % 3000) / 3000.0 + cx / 160 + cy / 320), 0.65F, 0.9F);
 		}
 		double r = ui.hover(cx - 17, cy - 15, 34, name == null ? 30 : 39) ? 14.5 : 13.5;
-		BufferedImage face = icon.startsWith("craftu") ? Pictures.own("app/" + icon) : null;
+		BufferedImage face = icon.startsWith("craft") ? Pictures.own("app/" + icon) : null;
 		if (face != null) ui.app(icon, face, cx - r, cy - r, r * 2, r * 0.5);
 		else {
 			ui.app(cx - r, cy - r, r * 2, r * 2, r * 0.5, color);
@@ -1905,6 +1931,26 @@ public final class PhoneUi {
 		dirty();
 	}
 
+	private static void zooms(double zx, double zy, double gap) {
+		float[] stops = {MAX_ZOOM, 10, 3, 1, 0.5F};
+		ui.round(zx, zy, 15, gap * stops.length, 7, 0x70000000);
+		for (int i = 0; i < stops.length; i++) {
+			double y = zy + gap / 2 + i * gap;
+			boolean on = Math.abs(zoom - stops[i]) < 0.05;
+			ui.center(stops[i] < 1 ? ".5" : "" + (int) stops[i], zx + 7.5, y - 2, 2, on ? accent() : WHITE);
+			if (ui.clicked(zx, y - gap / 2, 15, gap)) setZoom(stops[i]);
+		}
+	}
+
+	private static void zoomed(double mid, double y) {
+		if (Math.abs(zoom - 1) <= 0.04) return;
+		ui.round(mid - 14, y, 28, 12, 6, 0x90000000);
+		ui.center(String.format(java.util.Locale.ROOT, "%.1fx", zoom), mid, y + 3.5, 2, accent());
+	}
+
+	/** In a video call: left edge, top and bottom of the zoom, that is no place to look around from. */
+	private static double[] zoomer;
+
 	static void camera() {
 		boolean lie = ui.lie;
 		// the picture, and the middle of it; what is above and below it is at the sides of a phone that lies
@@ -1942,19 +1988,8 @@ public final class PhoneUi {
 
 		// vertical zoom scale on the right edge
 		double zx = px + pw - 19, zy = lie ? 38 : 88;
-		ui.round(zx, zy, 15, 90, 7, 0x70000000);
-		float[] stops = {MAX_ZOOM, 10, 3, 1, 0.5F};
-		for (int i = 0; i < stops.length; i++) {
-			double y = zy + 9 + i * 18;
-			boolean on = Math.abs(zoom - stops[i]) < 0.05;
-			ui.center(stops[i] < 1 ? ".5" : "" + (int) stops[i], zx + 7.5, y - 2, 2, on ? accent() : WHITE);
-			if (ui.clicked(zx, y - 9, 15, 18)) setZoom(stops[i]);
-		}
-		if (Math.abs(zoom - 1) > 0.04) {
-			double y = lie ? 128 : 222;
-			ui.round(mid - 14, y, 28, 12, 6, 0x90000000);
-			ui.center(String.format(java.util.Locale.ROOT, "%.1fx", zoom), mid, y + 3.5, 2, accent());
-		}
+		zooms(zx, zy, 18);
+		zoomed(mid, lie ? 128 : 222);
 
 		if (recording) {
 			double y = lie ? 6 : 31, hint = lie ? 144 : 242;
@@ -2279,6 +2314,11 @@ public final class PhoneUi {
 			go(App.FONT);
 			return;
 		}
+		if (row(17, "speaker", 0xFF7A4FE0, "voice", s.aiVoice.isEmpty() ? tr("ai.usual") : s.aiVoice)) {
+			Ai.voiceBack = App.SETTINGS;
+			go(App.VOICE);
+			return;
+		}
 		if (row(15, "lock", 0xFF5E8BA8, "lockeach", tr(s.lockEach ? "lock.each" : "lock.once"))) {
 			s.lockEach = !s.lockEach;
 			changed = true;
@@ -2307,7 +2347,7 @@ public final class PhoneUi {
 		}
 	}
 
-	private static final int ROWS = 17;
+	private static final int ROWS = 18;
 	private static int taps;
 	private static final String VERSION = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(dev.resurgence.phone.ResurgencePhone.ID)
 			.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("");
@@ -2649,11 +2689,24 @@ public final class PhoneUi {
 			ui.center(tr("accept"), mid + 36, y + 23, 2, WHITE);
 			return;
 		}
+		zoomer = null;
+		if (mine) {
+			// in a group the pictures of the others are there: the wheel zooms
+			if (!many) {
+				double zy = lie ? 64 : 98, gap = lie ? 12.5 : 18;
+				zoomer = new double[] {ui.w - 23, zy, zy + gap * 5};
+				zooms(ui.w - 23, zy, gap);
+			}
+			zoomed(mid, lie ? 106 : 196);
+		}
 		double side = lie ? 138 : 236, near = lie ? 138 : 246;
 		if (control(CallClient.muted ? "micoff" : "mic", "mute", mid - 64, side, CallClient.muted)) CallClient.toggleMute();
 		if (control("speaker", "speaker", mid - 34, near, CallClient.speaker)) CallClient.toggleSpeaker();
 		if (control(CallClient.camera ? "video" : "videooff", "camera", mid + 34, near, CallClient.camera)) CallClient.camera = !CallClient.camera;
-		if (control("flip", "flip", mid + 64, side, false)) Lens.front = !Lens.front;
+		if (control("flip", "flip", mid + 64, side, false)) {
+			Lens.front = !Lens.front;
+			zoom = 1;
+		}
 		if (ui.roundButton("hang", mid, lie ? 142 : 262, 18, RED, WHITE)) {
 			CallClient.hangup();
 			return;

@@ -5,6 +5,7 @@
 //!   the bridge only sees which key talks to which key.
 //! * `/v3/login` and the like: the accounts, see `people`.
 //! * `/v3/public/...`: the Instacraft of everybody. Reading is free, writing needs an account.
+//! * `/v3/ask`: the AI of the phone, for who has an account.
 //! * `/v1/events` and `/v1/photo/<hash>`: the sealed posts of Instacraft, a separate store for each access code.
 //!
 //! Messages are binary: one byte for the kind, the address, then the sealed bytes, passed on without a copy in between.
@@ -12,6 +13,7 @@
 use sha2::{Digest, Sha256};
 use worker::*;
 
+mod ask;
 mod hub;
 mod people;
 mod space;
@@ -73,7 +75,10 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     if path.starts_with("/v3/public/") {
         return public(req, env, &path).await;
     }
-    if path.starts_with("/v3/") && path != "/v3/check" {
+    if path == "/v3/ask" {
+        return ask::ask(req, env).await;
+    }
+    if path.starts_with("/v3/") && path != "/v3/check" && path != "/v3/asks" {
         return env.durable_object("PEOPLE")?.id_from_name("people")?.get_stub()?.fetch_with_request(req).await;
     }
     if path == "/" {

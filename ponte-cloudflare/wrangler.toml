@@ -13,6 +13,11 @@ directory = "public"
 [build]
 command = "worker-build --release"
 
+# the AI of the phone; there is no copy of it for a bridge on this computer: it always uses the account
+[ai]
+binding = "AI"
+remote = true
+
 [durable_objects]
 bindings = [
   { name = "HUB", class_name = "Hub" },

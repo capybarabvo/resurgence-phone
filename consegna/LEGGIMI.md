@@ -1,12 +1,12 @@
-# Resurgence Phone 4.6.0 · Minecraft Fabric
+# Resurgence Phone 4.7.0 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-4.6.0.jar` | 21 |
-| 26.2 | `resurgence-phone-4.6.0+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-4.7.0.jar` | 21 |
+| 26.2 | `resurgence-phone-4.7.0+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 
@@ -159,8 +159,10 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - **Accedere a Google:** nell'app premi **Accedi**. Si apre una finestra normale di Chrome o Edge, perché Google non permette l'accesso dentro il telefono. Entra lì, poi chiudi la finestra o premi **Ho finito**: il telefono riparte da solo. La mod non vede la password. L'accesso resta nella cartella del telefono, su questo PC.
 - **Shorts:** due frecce sullo schermo passano al video dopo o prima. Vanno anche la rotella e il tasto **Fine**, che si cambia nei comandi di Minecraft.
 - A volte YouTube smette di mandare il video, perché quello del telefono non è un browser normale. Il telefono ricarica la pagina e riparte dallo stesso punto dopo qualche secondo. Se non basta te lo dice, e puoi riprovare o aprire il video nel tuo browser.
-- L'app **CrafTunes** suona musica anche a telefono in tasca, senza annunci. Le canzoni vengono dal catalogo libero Audius, più i file nella cartella **Musica** del PC: molti artisti famosi non ci sono. Serve Chrome, Edge o Brave installato.
-- In CrafTunes ci sono playlist, canzoni che ti piacciono, coda, ordine casuale, ripetizione, canzoni simili, equalizzatore, dissolvenza, velocità, volume uniforme e timer di spegnimento. Il tasto **Fine** passa alla canzone dopo. La musica si ferma se parte un video e si abbassa durante le chiamate.
+- L'app **CrafTunes** è il vero Spotify dentro il telefono: premi **Accedi**, entra col tuo account nella finestra che si apre e poi chiudila. La musica continua a telefono in tasca, il tasto **Fine** passa alla canzone dopo, si ferma se parte un video e si abbassa durante le chiamate. Con Premium non ci sono annunci; con un account gratuito il telefono nasconde i riquadri pubblicitari e azzera il volume degli annunci, ma la canzone riparte solo quando finiscono. Serve Chrome, Edge o Brave.
+- L'app **Craftware** è il browser: scrivi nella barra Resurgence e cerca con Google, oppure scrivi un indirizzo. Se Google chiede se sei una persona rispondi lì, oppure usa il pulsante **Cerca con Bing**. Alcuni siti non si aprono nel telefono.
+- L'app **AI** risponde alle domande scritte, per iscritto e a voce. In **Impostazioni → Voce dell'AI** scegli voce, tono e velocità. È gratuita: 40 domande al giorno per giocatore, e un limite in comune per tutti. Le domande passano dal ponte e dall'AI di Cloudflare; il telefono non le salva. Può sbagliare e non conosce le notizie di oggi.
+- Nelle **videochiamate** ingrandisci con la rotella o con la barra a destra, fino a 50x.
 - La home ha due pagine: rotella del mouse, trascinamento o clic sui puntini.
 - Clicca la barra in alto per le notifiche e gli interruttori rapidi, la linea in basso per tornare alla home.
 - In **Impostazioni** scegli tema chiaro o scuro, sfondo, colore e **carattere** delle scritte, orologio compreso. Come sfondo va bene anche una tua foto.
@@ -179,7 +181,7 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - Il ponte tiene gli ultimi 6000 fra post, commenti, mi piace e simili.
 - I vecchi gruppi privati restano fra chi ha ancora la 4.3 e non diventano pubblici.
 - In alto ci sono le **storie**, che durano 24 ore. Il **+** sul tuo cerchio ne aggiunge una, il **+** in alto a sinistra fa un post.
-- Foto e **video** si scelgono dall'Album. Di un video si pubblicano i primi 2 minuti. Quelli oltre i 30 secondi li vede solo chi ha la 4.6.0 o dopo. Dalla 4.5.1 sono più nitidi: fino a 720×960 invece di 360×480. Quelli già pubblicati restano com'erano. I video lunghi e pieni di dettagli possono non apparire a chi ha una versione prima.
+- Foto e **video** si scelgono dall'Album. Di un video si pubblicano i primi 2 minuti. Quelli oltre i 30 secondi li vede solo chi ha la 4.7.0 o dopo. Dalla 4.5.1 sono più nitidi: fino a 720×960 invece di 360×480. Quelli già pubblicati restano com'erano. I video lunghi e pieni di dettagli possono non apparire a chi ha una versione prima.
 - Premi **Segui** su una persona. Toccando **Per te** passi ai soli **Seguiti**. Il cuore in alto mostra mi piace, commenti e nuovi follower.
 - In basso: casa, Reel (solo video, si scorre con la rotella), messaggi, ricerca e profilo.
 

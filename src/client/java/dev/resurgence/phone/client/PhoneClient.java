@@ -57,14 +57,15 @@ public final class PhoneClient implements ClientModInitializer {
 			Games.load();
 			Vault.load();
 			Insta.load();
-			Tunes.load();
 			Account.load();
 			started = true;
 		});
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
 			Video.finish();
 			Tube.stop();
-			Tunes.stop();
+			Tunes.PAGE.stop();
+			Craftware.PAGE.stop();
+			Ai.stop();
 			Link.bye();
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(PhoneClient::tick);
@@ -132,7 +133,9 @@ public final class PhoneClient implements ClientModInitializer {
 
 	private static void tick(Minecraft mc) {
 		if (!started) return;
-		Tunes.tick();
+		Tunes.PAGE.tick();
+		Craftware.PAGE.tick();
+		Ai.tick();
 		Account.tick();
 		if (!Account.open && !reminded && mc.player != null && mc.screen == null && mc.player.tickCount > 100) {
 			reminded = true;

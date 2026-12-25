@@ -371,19 +371,27 @@ public class Pilot implements ClientModInitializer {
 			case "seasons" -> Store.settings.seasons = arg.equals("on");
 			case "limit" -> mc.options.framerateLimit().set(Integer.parseInt(arg));
 			case "tube" -> say(arg + " tube=" + Tube.state + " wide=" + Tube.wide() + " covers=" + Tube.covers() + " size=" + Tube.picture().w + "x" + Tube.picture().h + " pictures=" + Tube.pictures + " typing=" + Tube.typing() + " at=" + System.currentTimeMillis());
-			case "tunes" -> say(arg + " song=" + (Tunes.now() == null ? "-" : Tunes.now().title) + " playing=" + Tunes.playing + " waiting=" + Tunes.waiting + " pos=" + (int) Tunes.pos + "/" + (int) Tunes.length + " at=" + Tunes.at + " of " + Tunes.queue.size() + " files=" + Tunes.files.size() + " liked=" + Tunes.state.liked.size() + " mixes=" + Tunes.state.mixes.size() + " toast=" + PhoneUi.toast);
-			case "tplay" -> Tunes.songs("tracks/search?limit=10&query=" + Tunes.code(arg), l -> Tunes.play(l, 0));
-			case "tfile" -> {
-				Tunes.Song song = new Tunes.Song();
-				song.id = "f:" + arg;
-				song.title = "file";
-				Tunes.play(java.util.List.of(song), 0);
+			case "page" -> {
+				for (Page g : new Page[] {Craftware.PAGE, Tunes.PAGE}) say(arg + " " + g.icon() + "=" + g.state + " url=" + g.url() + " pictures=" + g.pictures + " typing=" + g.typing() + " busy=" + g.busy());
 			}
-			case "tseek" -> Tunes.seek(Double.parseDouble(arg));
-			case "ttoggle" -> Tunes.toggle();
-			case "tfade" -> {
-				Tunes.state.fade = Integer.parseInt(arg);
-				Tunes.changed();
+			case "js" -> (PhoneUi.app == PhoneUi.App.WEB ? Craftware.PAGE : Tunes.PAGE).js(arg);
+			case "ai" -> say(arg + " speaking=" + Ai.speaking() + " voice=" + Ai.voice() + " of " + Ai.voices.size() + " draft=" + Ai.draft + " toast=" + PhoneUi.toast);
+			case "speak" -> Ai.say(arg);
+			case "checks" -> {
+				String g = "https://www.google.com/search?q=";
+				String[][] all = {{"minecraft wiki", g + "minecraft+wiki"}, {" minecraft.net ", "https://minecraft.net"}, {"it.wikipedia.org/wiki/Creeper", "https://it.wikipedia.org/wiki/Creeper"}, {"http://a.b/c", "http://a.b/c"},
+						{"file:///C:/x", g + "file%3A%2F%2F%2FC%3A%2Fx"}, {"javascript:alert(1)", g + "javascript%3Aalert%281%29"}, {"3.5", g + "3.5"}, {"perché?", g + "perch%C3%A9%3F"}, {"https://", g + "https%3A%2F%2F"}};
+				int bad = 0;
+				for (String[] c : all) if (!Craftware.address(c[0]).equals(c[1])) {
+					bad++;
+					say("BAD " + c[0] + " -> " + Craftware.address(c[0]));
+				}
+				java.util.List<String> cut = Ai.sentences("Ciao! Come va?\n• uno due. " + "parola ".repeat(60));
+				if (cut.size() < 5 || !cut.get(0).equals("Ciao!") || cut.stream().anyMatch(s -> s.isEmpty() || s.length() > 180) || !Ai.plain("## Titolo\n**a** `b`\n- c").equals("Titolo\na b\n• c")) {
+					bad++;
+					say("BAD sentences " + cut + Ai.plain("## Titolo\n**a** `b`\n- c"));
+				}
+				say("checks bad=" + bad);
 			}
 			case "next" -> PhoneClient.next();
 			case "zoom" -> PhoneUi.setZoom(Float.parseFloat(arg));
