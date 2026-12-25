@@ -1,12 +1,12 @@
-# Resurgence Phone 4.5.1 · Minecraft Fabric
+# Resurgence Phone 4.6.0 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-4.5.1.jar` | 21 |
-| 26.2 | `resurgence-phone-4.5.1+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-4.6.0.jar` | 21 |
+| 26.2 | `resurgence-phone-4.6.0+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 
@@ -108,7 +108,7 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - Se il dispositivo scelto non c'è più, il telefono usa quello del sistema.
 
 ## Video
-- Nella **Fotocamera** scegli **VIDEO** e premi il pulsante rosso. Anche con il selfie.
+- Nella **Fotocamera** scegli **VIDEO** e premi il pulsante rosso. Anche con il selfie. Lo zoom arriva a 50x: rotella o barra a destra.
 - Mentre registri premi **K**: il telefono torna nella mano sinistra e continua a registrare.
 - Il microfono in alto a sinistra accende o spegne la tua voce. I suoni del gioco non vengono registrati.
 - I video sono nell'**Album**; il pulsante con la cartella apre il file `.avi`, che si vede con i normali lettori del PC.
@@ -155,12 +155,15 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - Per sfide e classifiche dovete avere **entrambi** almeno la 3.0, per la classifica di Minecart Surfers la 3.1. Con chi ha la 2.x funzionano solo chiamate e messaggi.
 
 ## Interfaccia
-- L'app **BatixVen** apre il canale YouTube dentro il telefono e guardi i video da lì. Rimetti il telefono in mano mentre un video va e si gira in orizzontale. Serve Chrome, Edge o Brave installato, altrimenti si apre nel browser. Il volume è quello del telefono, insieme a quello principale di Minecraft. I video partono a 1080p, fino a 60 immagini al secondo se il video le ha e il PC ce la fa. Il pulsante in basso a destra mostra solo il video. Con l'ingranaggio del video puoi scegliere una qualità più alta, se c'è. Mentre un video va, il gioco perde un po' di FPS.
+- L'app **CrafTube** apre la home di YouTube dentro il telefono e guardi i video da lì, senza annunci. Rimetti il telefono in mano mentre un video va e si gira in orizzontale. Serve Chrome, Edge o Brave installato, altrimenti si apre nel browser. Il volume è quello del telefono, insieme a quello principale di Minecraft. I video partono a 1080p, fino a 60 immagini al secondo se il video le ha e il PC ce la fa. Il pulsante in basso a destra mostra solo il video. Con l'ingranaggio del video puoi scegliere una qualità più alta, se c'è. Mentre un video va, il gioco perde un po' di FPS.
 - **Accedere a Google:** nell'app premi **Accedi**. Si apre una finestra normale di Chrome o Edge, perché Google non permette l'accesso dentro il telefono. Entra lì, poi chiudi la finestra o premi **Ho finito**: il telefono riparte da solo. La mod non vede la password. L'accesso resta nella cartella del telefono, su questo PC.
-- Se la rete cade o la pagina si blocca, il telefono la ricarica da solo e riparte dallo stesso punto.
+- **Shorts:** due frecce sullo schermo passano al video dopo o prima. Vanno anche la rotella e il tasto **Fine**, che si cambia nei comandi di Minecraft.
+- A volte YouTube smette di mandare il video, perché quello del telefono non è un browser normale. Il telefono ricarica la pagina e riparte dallo stesso punto dopo qualche secondo. Se non basta te lo dice, e puoi riprovare o aprire il video nel tuo browser.
+- L'app **CrafTunes** suona musica anche a telefono in tasca, senza annunci. Le canzoni vengono dal catalogo libero Audius, più i file nella cartella **Musica** del PC: molti artisti famosi non ci sono. Serve Chrome, Edge o Brave installato.
+- In CrafTunes ci sono playlist, canzoni che ti piacciono, coda, ordine casuale, ripetizione, canzoni simili, equalizzatore, dissolvenza, velocità, volume uniforme e timer di spegnimento. Il tasto **Fine** passa alla canzone dopo. La musica si ferma se parte un video e si abbassa durante le chiamate.
 - La home ha due pagine: rotella del mouse, trascinamento o clic sui puntini.
 - Clicca la barra in alto per le notifiche e gli interruttori rapidi, la linea in basso per tornare alla home.
-- In **Impostazioni** scegli tema chiaro o scuro, sfondo e colore. Come sfondo va bene anche una tua foto.
+- In **Impostazioni** scegli tema chiaro o scuro, sfondo, colore e **carattere** delle scritte, orologio compreso. Come sfondo va bene anche una tua foto.
 - In **Chiamate** c'è un tastierino: scrivi il nome di un amico coi tasti, come sui vecchi telefoni.
 
 ## Schermo del telefono
@@ -176,7 +179,7 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - Il ponte tiene gli ultimi 6000 fra post, commenti, mi piace e simili.
 - I vecchi gruppi privati restano fra chi ha ancora la 4.3 e non diventano pubblici.
 - In alto ci sono le **storie**, che durano 24 ore. Il **+** sul tuo cerchio ne aggiunge una, il **+** in alto a sinistra fa un post.
-- Foto e **video** si scelgono dall'Album. Di un video si pubblicano i primi 30 secondi. Dalla 4.5.1 sono più nitidi: fino a 720×960 invece di 360×480. Quelli già pubblicati restano com'erano. I video lunghi e pieni di dettagli possono non apparire a chi ha una versione prima.
+- Foto e **video** si scelgono dall'Album. Di un video si pubblicano i primi 2 minuti. Quelli oltre i 30 secondi li vede solo chi ha la 4.6.0 o dopo. Dalla 4.5.1 sono più nitidi: fino a 720×960 invece di 360×480. Quelli già pubblicati restano com'erano. I video lunghi e pieni di dettagli possono non apparire a chi ha una versione prima.
 - Premi **Segui** su una persona. Toccando **Per te** passi ai soli **Seguiti**. Il cuore in alto mostra mi piace, commenti e nuovi follower.
 - In basso: casa, Reel (solo video, si scorre con la rotella), messaggi, ricerca e profilo.
 

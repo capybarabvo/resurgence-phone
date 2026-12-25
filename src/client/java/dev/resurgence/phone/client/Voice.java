@@ -194,10 +194,28 @@ final class Voice {
 
 	/** IMA ADPCM, four bits for each sample; every packet stands alone, so a lost one does no harm to the next. */
 	static byte[] encode(short[] pcm) {
-		byte[] out = new byte[3 + FRAME / 2];
-		int value = pcm[0], index = 0, peak = 0;
+		int start = 0, peak = 0;
 		for (int i = 1; i < 32; i++) peak = Math.max(peak, Math.abs(pcm[i] - pcm[i - 1]));
-		while (index < 88 && STEP[index] < peak) index++;
+		while (start < 88 && STEP[start] < peak) start++;
+		// the first step decides how clear the whole packet is: the best of a few
+		byte[] best = null;
+		long least = Long.MAX_VALUE;
+		for (int less = 0; less <= 16; less += 4) {
+			byte[] one = encode(pcm, Math.max(0, start - less));
+			short[] back = decode(one);
+			long wrong = 0;
+			for (int i = 0; i < FRAME; i++) wrong += (long) (back[i] - pcm[i]) * (back[i] - pcm[i]);
+			if (wrong < least) {
+				least = wrong;
+				best = one;
+			}
+		}
+		return best;
+	}
+
+	private static byte[] encode(short[] pcm, int index) {
+		byte[] out = new byte[3 + FRAME / 2];
+		int value = pcm[0];
 		out[0] = (byte) value;
 		out[1] = (byte) (value >> 8);
 		out[2] = (byte) index;

@@ -538,7 +538,11 @@ final class Ui {
 	// ---- text; 2 is small, 3 normal, 4 and more for titles ----
 
 	void text(String s, double x, double y, double size, int argb) {
-		SmoothFont smooth = SmoothFont.get();
+		text(s, x, y, size, argb, SmoothFont.get());
+	}
+
+	/** With these letters, or with the ones of the game when there are none. */
+	void text(String s, double x, double y, double size, int argb, SmoothFont smooth) {
 		float a = (float) ((ox + x * k) * S), b = (float) ((oy + y * k) * S);
 		double real = size * k;
 		PixelFont old = font;

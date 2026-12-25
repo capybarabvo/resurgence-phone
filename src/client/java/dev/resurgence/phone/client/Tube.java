@@ -39,7 +39,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * The YouTube channel inside the phone. The page runs in the Edge or Chrome that is already on the computer, without a
+ * YouTube inside the phone. The page runs in the Edge or Chrome that is already on the computer, without a
  * window and with a profile of its own; its pictures come here and the clicks go there, through its DevTools socket.
  * The sound is played by the browser itself.
  */
@@ -51,7 +51,7 @@ final class Tube {
 
 	/** One for each shape of the page, so that the old picture is still whole while the phone turns. */
 	private static final Moving[] PICTURES = {new Moving("tube"), new Moving("tube_wide")};
-	static final String CHANNEL = "https://m.youtube.com/@batixven";
+	static final String FRONT = "https://m.youtube.com/";
 	/** Size of the page in its own pixels, standing and on its side, and how many of them are in a unit of the phone. */
 	private static final int W = 360, H = 652, WIDE_W = 720, WIDE_H = 360;
 	static final double TOP = 16, HIGH = 290;
@@ -69,27 +69,44 @@ final class Tube {
 	private static final String LOOK = """
 			(()=>{const now=Date.now(),W=window;if(W.rpO){W.rpO=0;document.querySelectorAll('video').forEach(v=>{if(v.rpP){v.rpP=0;v.play()}})}W.rpT=now;
 			if(!W.rpI)W.rpI=setInterval(()=>{if(Date.now()-W.rpT>40000&&!W.rpO){W.rpO=1;document.querySelectorAll('video').forEach(v=>{if(!v.paused){v.rpP=1;v.pause()}})}},3000);
-			const all=[...document.querySelectorAll('video')],v=all.find(v=>v.videoWidth&&!v.paused)||all.find(v=>v.videoWidth)||all.find(v=>v.currentSrc),a=document.activeElement,e=document.querySelector('.ytp-error');
-			const p=v&&v.closest('.html5-video-player');
+			// the silent previews of the first page are no videos that the player has opened
+			const all=/^\\/(watch|shorts|live|embed)/.test(location.pathname)?[...document.querySelectorAll('video')]:[],v=all.find(v=>v.videoWidth&&!v.paused)||all.find(v=>v.videoWidth)||all.find(v=>v.currentSrc),a=document.activeElement,e=document.querySelector('.ytp-error');
+			const p=v&&v.closest('.html5-video-player')||document.querySelector('#movie_player'),ad=!!p&&p.classList.contains('ad-showing');
+			// an advertisement that came all the same: straight to its end
+			if(ad&&v){v.muted=true;if(isFinite(v.duration)&&v.currentTime<v.duration-0.3)v.currentTime=v.duration-0.1;const k=p.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern');if(k)k.click();p.rpA=1}
+			else if(v&&p&&p.rpA){p.rpA=0;v.muted=false}
 			if(v){if(v.rpS!==v.currentSrc){v.rpS=v.currentSrc;v.rpN=0;if(p&&p.setPlaybackQualityRange&&p.rpQ!==location.href){p.rpQ=location.href;p.rpL=0;p.setPlaybackQualityRange('hd1080','hd1080')}}
 			// a page that opens on a video starts silent, and the player says so a moment later: after that the player decides
-			if(v.muted&&v.rpN<4&&!v.paused){v.rpN++;if(p&&p.unMute)p.unMute();v.muted=false}v.volume=%s}
-			const bad=!!e&&e.offsetHeight>0||!!v&&!v.paused&&!v.ended&&v.readyState<3;
+			if(v.muted&&!ad&&v.rpN<4&&!v.paused){v.rpN++;if(p&&p.unMute)p.unMute();v.muted=false}v.volume=%s}
+			let none='';try{none=p.getPlayerResponse().playabilityStatus.status}catch(x){}
+			const err=!!e&&e.offsetHeight>0,bad=err||!!v&&!v.paused&&!v.ended&&v.readyState<3;
 			if(!bad)W.rpW=0;else{W.rpW=W.rpW||now;if(now-W.rpW>4000&&p&&p.setPlaybackQualityRange&&!p.rpL){p.rpL=1;p.setPlaybackQualityRange('tiny','hd1080')}}
 			const q=v&&v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():null;
-			return JSON.stringify({w:v?v.videoWidth:0,h:v?v.videoHeight:0,plays:!!v&&!v.paused&&!v.ended,at:v?v.currentTime:0,stuck:W.rpW?now-W.rpW:0,lost:q?q.droppedVideoFrames:0,all:q?q.totalVideoFrames:0,
+			return JSON.stringify({w:v?v.videoWidth:0,h:v?v.videoHeight:0,plays:!!v&&!v.paused&&!v.ended,at:v&&!ad?v.currentTime:0,err:err,none:none==='ERROR'||none==='UNPLAYABLE'||none==='LOGIN_REQUIRED',stuck:W.rpW?now-W.rpW:0,lost:q?q.droppedVideoFrames:0,all:q?q.totalVideoFrames:0,
 			url:location.href,types:!!a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.isContentEditable)})})()""";
+
+	/** Takes the advertisements out of what YouTube answers, before its page reads it. */
+	private static final String NO_ADS = """
+			(()=>{const W=window;if(W.rpAds)return;W.rpAds=1;const K=['adPlacements','playerAds','adSlots','adBreakHeartbeatParams'];
+			const cut=o=>{if(o&&typeof o==='object'){for(const k of K)if(k in o)delete o[k];if(o.playerResponse)cut(o.playerResponse);if(Array.isArray(o))o.forEach(cut)}return o};
+			const parse=JSON.parse;JSON.parse=function(){return cut(parse.apply(this,arguments))};
+			const json=Response.prototype.json;Response.prototype.json=function(){return json.apply(this,arguments).then(cut)};
+			let first;Object.defineProperty(W,'ytInitialPlayerResponse',{configurable:true,get:()=>first,set:v=>{first=cut(v)}});
+			const hide=()=>{const s=document.createElement('style');s.textContent='ad-slot-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-sparkles-text-search-renderer,ytm-promoted-video-renderer,ytm-companion-ad-renderer,ytm-companion-slot,ytm-paid-content-overlay-renderer,.ytp-ad-overlay-container{display:none!important}';document.documentElement.appendChild(s)};
+			if(document.documentElement)hide();else addEventListener('DOMContentLoaded',hide)})()""";
 
 	private static final class Seen {
 		int w, h, lost, all;
 		boolean plays, types;
+		/** The player shows an error; and it is about this video, so another try is of no use. */
+		boolean err, none;
 		double at;
 		long stuck;
 		String url = "";
 	}
 
 	/** Where the player was, for a browser that has to start again. */
-	private static String last = CHANNEL;
+	private static String last = FRONT;
 	private static double lastAt;
 
 	static volatile State state = State.OFF;
@@ -131,11 +148,14 @@ final class Tube {
 		return t;
 	});
 
-	/** The last one that was closed. */
-	private static volatile Process leaving;
-
 	/** One running browser. */
-	private static final class Browser implements WebSocket.Listener {
+	static final class Browser implements WebSocket.Listener {
+		private final Runnable gone;
+
+		Browser(Runnable gone) {
+			this.gone = gone;
+		}
+
 		Process process;
 		FileChannel lock;
 		WebSocket socket;
@@ -185,20 +205,29 @@ final class Tube {
 
 		@Override
 		public CompletionStage<?> onClose(WebSocket ws, int code, String why) {
-			gone(this);
+			gone.run();
 			return null;
 		}
 
 		@Override
 		public void onError(WebSocket ws, Throwable e) {
-			gone(this);
+			gone.run();
 		}
 
 		/** Asked first: a browser that is killed keeps its folder for minutes. */
 		void end() {
-			leaving = process;
-			call("Browser.close", Map.of());
+			if (socket != null) call("Browser.close", Map.of());
 			process.onExit().orTimeout(2, TimeUnit.SECONDS).whenComplete((p, e) -> kill());
+		}
+
+		/** The game ends: nothing may stay behind. */
+		void finish() {
+			try {
+				process.waitFor(2, TimeUnit.SECONDS);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			kill();
 		}
 
 		void kill() {
@@ -274,7 +303,7 @@ final class Tube {
 		return state != State.ON || blank || shownWide == wide;
 	}
 
-	private static List<Path> places() {
+	static List<Path> places() {
 		List<Path> all = new ArrayList<>();
 		String os = System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT);
 		if (os.contains("win")) {
@@ -295,7 +324,7 @@ final class Tube {
 		return all.stream().filter(Files::isRegularFile).toList();
 	}
 
-	/** Opens the channel, or goes on where it was. Without a browser that can do this it opens outside of the game. */
+	/** Opens the first page, or goes on where it was. Without a browser that can do this it opens outside of the game. */
 	static void open() {
 		used = System.currentTimeMillis();
 		if (state == State.ON || state == State.STARTING || state == State.SIGNING) return;
@@ -333,10 +362,9 @@ final class Tube {
 		state = State.SIGNING;
 		Path home = Store.root();
 		Thread t = new Thread(() -> {
-			Browser w = new Browser();
+			Browser w = new Browser(() -> {});
 			try {
-				b.process.waitFor(4, TimeUnit.SECONDS);
-				Path dir = folder(w, home);
+				Path dir = folder(w, home, "browser");
 				w.process = window = new ProcessBuilder(places().getFirst().toString(), "--user-data-dir=" + dir.toAbsolutePath(), "--no-first-run", "--no-default-browser-check", "--new-window",
 						"https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26next%3D%252F")
 						.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
@@ -372,10 +400,14 @@ final class Tube {
 		}
 	}
 
-	/** Two games on one computer: each needs a folder of its own. */
-	private static Path folder(Browser b, Path home) throws IOException {
+	/**
+	 * Two games on one computer: each needs a folder of its own. But a folder that this same game is still leaving is waited
+	 * for: in another one the player would not be signed in.
+	 */
+	private static Path folder(Browser b, Path home, String name) throws IOException, InterruptedException {
+		long limit = System.currentTimeMillis() + 8000;
 		for (int i = 0; i < 4; i++) {
-			Path dir = home.resolve(i == 0 ? "browser" : "browser" + i);
+			Path dir = home.resolve(i == 0 ? name : name + i);
 			Files.createDirectories(dir);
 			FileChannel c = FileChannel.open(dir.resolve("used.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
 			try {
@@ -384,7 +416,11 @@ final class Tube {
 					return dir;
 				}
 			} catch (java.nio.channels.OverlappingFileLockException e) {
-				// the browser before is still going away
+				c.close();
+				if (System.currentTimeMillis() > limit) throw new IOException("The browser before does not go away");
+				Thread.sleep(100);
+				i--;
+				continue;
 			}
 			c.close();
 		}
@@ -392,40 +428,20 @@ final class Tube {
 	}
 
 	static void outside() {
-		net.minecraft.util.Util.getPlatform().openUri("https://youtube.com/@batixven?si=urFfsVhp5pOcQgRO");
+		net.minecraft.util.Util.getPlatform().openUri(place().replace("//m.", "//www."));
 	}
 
 	private static void start(Path exe, Path home, String where) {
 		WORKER.execute(() -> before = "");
-		Browser b = new Browser();
-		HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+		Browser[] self = {null};
+		Browser b = self[0] = new Browser(() -> gone(self[0]));
 		try {
-			if (leaving != null) leaving.waitFor(3, TimeUnit.SECONDS);
-			Path dir = folder(b, home);
-			Path port = dir.resolve("DevToolsActivePort");
-			leftover(http, port);
-			Files.deleteIfExists(port);
 			// on a laptop the slow graphics card is already busy with the window of the game: there a video has half of its pictures
-			b.process = new ProcessBuilder(exe.toString(), "--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir.toAbsolutePath(), "--no-first-run",
-					"--no-default-browser-check", "--disable-extensions", "--disable-sync", "--autoplay-policy=no-user-gesture-required", "--hide-scrollbars",
-					"--window-size=1000,1000", "--force-device-scale-factor=2.6667", "--force_high_performance_gpu", "about:blank")
-					.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-			long limit = System.currentTimeMillis() + 20_000;
-			while (!Files.exists(port) || Files.readAllLines(port).size() < 2) {
-				if (System.currentTimeMillis() > limit || !b.process.isAlive()) throw new IOException("The browser does not start");
-				Thread.sleep(25);
-			}
-			String at = "http://127.0.0.1:" + Integer.parseInt(Files.readAllLines(port).getFirst());
-			String page = null;
-			for (JsonElement e : JsonParser.parseString(get(http, at + "/json/list")).getAsJsonArray()) {
-				JsonObject o = e.getAsJsonObject();
-				if (o.get("type").getAsString().equals("page")) page = o.get("webSocketDebuggerUrl").getAsString();
-			}
-			String version = JsonParser.parseString(get(http, at + "/json/version")).getAsJsonObject().get("Browser").getAsString().replaceAll(".*/(\\d+).*", "$1");
-			b.socket = http.newWebSocketBuilder().buildAsync(URI.create(page), b).get(5, TimeUnit.SECONDS);
+			String version = launch(b, exe, home, "browser", "--window-size=1000,1000", "--force-device-scale-factor=2.6667", "--force_high_performance_gpu");
 			b.call("Page.enable", Map.of());
 			b.call("Browser.setDownloadBehavior", Map.of("behavior", "deny"));
 			b.call("Emulation.setUserAgentOverride", Map.of("userAgent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + version + ".0.0.0 Mobile Safari/537.36"));
+			b.call("Page.addScriptToEvaluateOnNewDocument", Map.of("source", NO_ADS));
 			shape(b, false, false);
 			b.call("Page.navigate", Map.of("url", where)).get(20, TimeUnit.SECONDS);
 			Minecraft.getInstance().execute(() -> {
@@ -435,12 +451,40 @@ final class Tube {
 				PhoneUi.dirty();
 			});
 		} catch (Exception e) {
-			ResurgencePhone.LOG.warn("Cannot open the channel in the phone", e);
+			ResurgencePhone.LOG.warn("Cannot open YouTube in the phone", e);
 			if (b.process != null) b.end();
 			else if (b.lock != null) b.unlock();
 			state = State.FAILED;
 			PhoneUi.dirty();
 		}
+	}
+
+	/** Starts a browser without a window and holds its page. Returns the version. */
+	static String launch(Browser b, Path exe, Path home, String name, String... more) throws Exception {
+		HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+		Path dir = folder(b, home, name), port = dir.resolve("DevToolsActivePort");
+		leftover(http, port);
+		Files.deleteIfExists(port);
+		List<String> line = new ArrayList<>(List.of(exe.toString(), "--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir.toAbsolutePath(), "--no-first-run",
+				"--no-default-browser-check", "--disable-extensions", "--disable-sync", "--autoplay-policy=no-user-gesture-required", "--hide-scrollbars"));
+		line.addAll(List.of(more));
+		line.add("about:blank");
+		b.process = new ProcessBuilder(line).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+		long limit = System.currentTimeMillis() + 20_000;
+		while (!Files.exists(port) || Files.readAllLines(port).size() < 2) {
+			if (System.currentTimeMillis() > limit || !b.process.isAlive()) throw new IOException("The browser does not start");
+			Thread.sleep(25);
+		}
+		String at = "http://127.0.0.1:" + Integer.parseInt(Files.readAllLines(port).getFirst());
+		String page = null;
+		for (JsonElement e : JsonParser.parseString(get(http, at + "/json/list")).getAsJsonArray()) {
+			JsonObject o = e.getAsJsonObject();
+			if (o.get("type").getAsString().equals("page")) page = o.get("webSocketDebuggerUrl").getAsString();
+		}
+		if (page == null) throw new IOException("The browser has no page");
+		String version = JsonParser.parseString(get(http, at + "/json/version")).getAsJsonObject().get("Browser").getAsString().replaceAll(".*/(\\d+).*", "$1");
+		b.socket = http.newWebSocketBuilder().buildAsync(URI.create(page), b).get(5, TimeUnit.SECONDS);
+		return version;
 	}
 
 	private static String get(HttpClient http, String url) throws IOException, InterruptedException {
@@ -547,11 +591,20 @@ final class Tube {
 	/** What the page said: remembers the place, and helps where the page stays still. */
 	private static void follow(Seen s) {
 		long now = System.currentTimeMillis();
-		if (s.url.startsWith("https://accounts.google.com/")) {
-			signIn();
-		} else if (s.url.startsWith("chrome-error:") || s.stuck > 12_000) {
-			if (now - helped < 12_000) return;
+		boolean account = s.url.startsWith("https://accounts.google.com/");
+		// YouTube also passes there by itself for a moment
+		asks = account ? asks + 1 : 0;
+		if (!s.url.equals(tried) || s.plays && s.stuck == 0 && now - helped > 60_000) {
+			tried = s.url;
+			tries = 0;
+		}
+		if (account) {
+			if (asks > 1) signIn();
+		} else if (s.url.startsWith("chrome-error:") || s.stuck > 6_000 || s.err && !s.none) {
+			if (now - helped < (s.err ? 3000 : 12_000) || tries >= TRIES) return;
 			helped = now;
+			tries++;
+			PhoneUi.dirty();
 			browser.call("Page.navigate", Map.of("url", place(), "transitionType", "reload"));
 		} else if (s.url.matches("https://(m|www)\\.youtube\\.com/.*")) {
 			if (!s.url.equals(last) || s.at > 0) lastAt = s.at;
@@ -560,6 +613,26 @@ final class Tube {
 	}
 
 	private static long helped;
+	/** How often the page of now was loaded again. After these YouTube does not want to give the video here: it is said. */
+	private static final int TRIES = 2;
+	private static int tries, asks;
+	private static String tried = "";
+
+	private static boolean refused() {
+		return tries >= TRIES && (seen.err || seen.stuck > 6000) && System.currentTimeMillis() - helped > 5000;
+	}
+
+	private static boolean shorts() {
+		return state == State.ON && seen.url.contains("/shorts/");
+	}
+
+	/** To the short after this one, or before. False when there are none on the screen. */
+	static boolean next(int way) {
+		if (!shorts()) return false;
+		key(way > 0 ? "ArrowDown" : "ArrowUp", way > 0 ? 40 : 38);
+		looked = System.currentTimeMillis() - 300;
+		return true;
+	}
 
 	/** Pictures that cost too much, or that the browser cannot make in time, become smaller. */
 	private static void judge(long now) {
@@ -582,8 +655,8 @@ final class Tube {
 		if (state == State.OFF && PhoneView.visible()) open(); // it was closed while nobody looked
 		if (state != State.ON || blank) {
 			double y = ui.lie ? 34 : 110, mid = ui.w / 2;
-			BufferedImage face = Pictures.own("app/batixven");
-			if (face != null) ui.app("batixven", face, mid - 20, y, 40, 10);
+			BufferedImage face = Pictures.own("app/craftube");
+			if (face != null) ui.app("craftube", face, mid - 20, y, 40, 10);
 			boolean signing = state == State.SIGNING;
 			List<String> lines = ui.wrap(PhoneUi.tr(state == State.FAILED ? "tube.failed" : signing ? "tube.signing" : "tube.opening"), 146, 2.2);
 			for (int i = 0; i < lines.size(); i++) ui.center(lines.get(i), mid, y + 50 + i * 9, 2.2, 0xFFFFFFFF);
@@ -603,6 +676,31 @@ final class Tube {
 		}
 		ui.quad(m.id, box[0], box[1], box[2], box[3], 0, 0, 1, 1);
 		double bx = ui.lie ? ui.w - 8 : 144, by = ui.lie ? ui.h - 14 : 290;
+		if (refused() && PhoneView.open()) {
+			double mid = ui.w / 2, top = ui.lie ? 40 : 110;
+			ui.round(mid - 74, top, 148, 82, 10, 0xF0202226);
+			List<String> why = ui.wrap(PhoneUi.tr("tube.refused"), 134, 2.1);
+			for (int i = 0; i < why.size(); i++) ui.center(why.get(i), mid, top + 8 + i * 8, 2.1, 0xFFFFFFFF);
+			if (PhoneUi.button(PhoneUi.tr("tube.outside"), mid, top + 40, 116, PhoneUi.accent())) {
+				pause();
+				outside();
+			} else if (PhoneUi.button(PhoneUi.tr("tube.again"), mid, top + 61, 116, 0xFF3A3C44)) {
+				tries = 0;
+				helped = 0;
+			}
+			if (ui.hover(mid - 74, top, 148, 82)) return;
+		}
+		if (shorts() && PhoneView.open()) {
+			double sx = ui.lie ? ui.w - 8 : 16, sy = ui.lie ? 60 : 130;
+			if (ui.roundButton("up", sx, sy, 10, 0xB0202020, 0xFFFFFFFF)) {
+				next(-1);
+				return;
+			}
+			if (ui.roundButton("down", sx, sy + 26, 10, 0xB0202020, 0xFFFFFFFF)) {
+				next(1);
+				return;
+			}
+		}
 		// where the page covers the line at the bottom, the way back is here
 		if (covers() && PhoneView.open() && (!alone || ui.hover(0, by - 50, 60, 80)) && ui.roundButton("back", ui.lie ? 8 : 16, by, 9, 0xB0202020, 0xFFFFFFFF)) {
 			PhoneUi.back();
@@ -630,10 +728,15 @@ final class Tube {
 			pressed = false;
 			looked = System.currentTimeMillis() - 400; // see soon what the click did
 		}
-		if (ui.wheel != 0 && !alone) {
+		if (ui.wheel != 0 && shorts()) {
+			if (System.currentTimeMillis() - wheeled > 500) next(ui.wheel > 0 ? -1 : 1);
+			wheeled = System.currentTimeMillis();
+		} else if (ui.wheel != 0 && !alone) {
 			browser.call("Input.dispatchMouseEvent", Map.of("type", "mouseWheel", "x", x(ui), "y", y(ui), "deltaX", 0, "deltaY", -110 * ui.wheel));
 		}
 	}
+
+	private static long wheeled;
 
 	/** Where the page is on the screen. */
 	private static double[] box = {0, TOP, 160, HIGH};
@@ -671,7 +774,7 @@ final class Tube {
 		}
 	}
 
-	/** To the page before. From the first one to the channel, and from the channel out of the app: then it is false. */
+	/** To the page before. From the first one to the home page, and from there out of the app: then it is false. */
 	static boolean back() {
 		if (state != State.ON) return false;
 		if (full) {
@@ -679,13 +782,12 @@ final class Tube {
 			return true;
 		}
 		Browser b = browser;
-		boolean channel = seen.url.toLowerCase(java.util.Locale.ROOT).replaceAll("[?#].*", "").equals(CHANNEL);
-		if (channel || seen.url.isEmpty()) return false;
+		if (seen.url.isEmpty() || seen.url.replaceAll("[?#].*", "").equals(FRONT)) return false;
 		b.call("Page.getNavigationHistory", Map.of()).thenAccept(h -> {
 			int at = h.has("currentIndex") ? h.get("currentIndex").getAsInt() : 0;
 			// the first is the empty page of the start
 			if (at > 1) b.call("Page.navigateToHistoryEntry", Map.of("entryId", h.getAsJsonArray("entries").get(at - 1).getAsJsonObject().get("id").getAsInt()));
-			else b.call("Page.navigate", Map.of("url", CHANNEL));
+			else b.call("Page.navigate", Map.of("url", FRONT));
 		});
 		looked = System.currentTimeMillis() - 300;
 		return true;
@@ -705,13 +807,12 @@ final class Tube {
 	static void stop() {
 		Browser b = browser;
 		close();
-		if (b == null) return;
-		try {
-			b.process.waitFor(2, TimeUnit.SECONDS);
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-		}
-		b.kill();
+		if (b != null) b.finish();
+	}
+
+	/** A video is playing in the phone. */
+	static boolean playing() {
+		return state == State.ON && seen.plays;
 	}
 
 	static void close() {

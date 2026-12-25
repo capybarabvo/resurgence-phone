@@ -521,19 +521,22 @@ public final class CallClient {
 		int q = Store.settings.quality, many = parties.size();
 		// 0 when the friend receives everything, up to 3; in a group who has a bad line only misses some pictures
 		int slow = parties.keySet().stream().mapToInt(Link::pressure).min().orElse(0);
-		long gap = 1_000_000_000L / new int[] {8, 12, 18}[q] * (2 + slow) / 2 * (3 + many) / 4;
+		long gap = 1_000_000_000L / new int[] {8, 15, 20}[q] * (2 + slow) / 2 * (3 + many) / 4;
 		long now = System.nanoTime();
 		if (now - lastFrame < gap) return;
 		lastFrame = now;
 		seenPass = Lens.passCount;
-		float quality = new float[] {0.4F, 0.55F, 0.8F}[q] - slow * 0.1F - (many > 2 ? 0.1F : 0);
-		int limit = many > 2 ? MAX_FRAME / 2 : MAX_FRAME;
+		// all the points of the camera where the line carries them; after a loss it stays smaller for a while, without going up and down
+		if (slow > 0) smallUntil = now + 20_000_000_000L;
+		boolean whole = q > 0 && many <= 2 && now >= smallUntil;
+		float quality = new float[] {0.4F, 0.6F, 0.75F}[q] - slow * 0.1F - (many > 2 ? 0.1F : 0);
+		int limit = whole ? MAX_SCREEN : many > 2 ? MAX_FRAME / 2 : MAX_FRAME;
 		encoding.incrementAndGet();
-		boolean asked = Lens.read(q == 0 || many > 3 ? 4 : 2, image -> {
+		boolean asked = Lens.read(whole ? 1 : q == 0 || many > 3 ? 4 : 2, image -> {
 			WORKER.execute(() -> {
 				try {
 					byte[] data = Pictures.toJpeg(image, Math.max(0.2F, quality));
-					if (data.length > limit) data = Pictures.toJpeg(image, 0.25F);
+					for (float less = quality - 0.15F; data.length > limit && less > 0.1F; less -= 0.15F) data = Pictures.toJpeg(image, less);
 					byte[] ready = data;
 					if (ready.length <= limit) {
 						Minecraft.getInstance().execute(() -> send(ready, slow, false));
@@ -547,6 +550,8 @@ public final class CallClient {
 		});
 		if (!asked) encoding.set(0);
 	}
+
+	private static long smallUntil = System.nanoTime();
 
 	private static void send(byte[] jpeg, int slow, boolean screen) {
 		if (state != State.CONNECTED || !cameraSent || sharing != screen) return;

@@ -371,6 +371,51 @@ public class Pilot implements ClientModInitializer {
 			case "seasons" -> Store.settings.seasons = arg.equals("on");
 			case "limit" -> mc.options.framerateLimit().set(Integer.parseInt(arg));
 			case "tube" -> say(arg + " tube=" + Tube.state + " wide=" + Tube.wide() + " covers=" + Tube.covers() + " size=" + Tube.picture().w + "x" + Tube.picture().h + " pictures=" + Tube.pictures + " typing=" + Tube.typing() + " at=" + System.currentTimeMillis());
+			case "tunes" -> say(arg + " song=" + (Tunes.now() == null ? "-" : Tunes.now().title) + " playing=" + Tunes.playing + " waiting=" + Tunes.waiting + " pos=" + (int) Tunes.pos + "/" + (int) Tunes.length + " at=" + Tunes.at + " of " + Tunes.queue.size() + " files=" + Tunes.files.size() + " liked=" + Tunes.state.liked.size() + " mixes=" + Tunes.state.mixes.size() + " toast=" + PhoneUi.toast);
+			case "tplay" -> Tunes.songs("tracks/search?limit=10&query=" + Tunes.code(arg), l -> Tunes.play(l, 0));
+			case "tfile" -> {
+				Tunes.Song song = new Tunes.Song();
+				song.id = "f:" + arg;
+				song.title = "file";
+				Tunes.play(java.util.List.of(song), 0);
+			}
+			case "tseek" -> Tunes.seek(Double.parseDouble(arg));
+			case "ttoggle" -> Tunes.toggle();
+			case "tfade" -> {
+				Tunes.state.fade = Integer.parseInt(arg);
+				Tunes.changed();
+			}
+			case "next" -> PhoneClient.next();
+			case "zoom" -> PhoneUi.setZoom(Float.parseFloat(arg));
+			case "quality" -> Store.settings.quality = Integer.parseInt(arg);
+			case "font" -> SmoothFont.use(arg);
+			case "clean" -> {
+				// a quiet voice with noise and rumble: what comes out has to be louder in the words and not between them
+				Devices.Clean c = new Devices.Clean();
+				java.util.Random r = new java.util.Random(1);
+				double[] out = new double[2];
+				int most = 0;
+				for (int f = 0; f < 600; f++) {
+					boolean word = f / 25 % 2 == 0;
+					short[] pcm = new short[Voice.FRAME];
+					for (int i = 0; i < pcm.length; i++) {
+						double t = (f * pcm.length + i) / (double) Voice.RATE;
+						pcm[i] = (short) (r.nextGaussian() * 40 + 500 * Math.sin(2 * Math.PI * 30 * t) + (word ? 1100 * Math.sin(2 * Math.PI * 400 * t) : 0));
+					}
+					c.run(pcm, 1);
+					for (short v : pcm) most = Math.max(most, Math.abs(v));
+					if (f > 300 && f % 25 > 15) out[word ? 0 : 1] = Devices.loudness(pcm);
+				}
+				short[] tone = new short[Voice.FRAME];
+				for (int i = 0; i < tone.length; i++) tone[i] = (short) (9000 * Math.sin(i * 0.4) + 3000 * Math.sin(i * 1.7));
+				short[] back = Voice.decode(Voice.encode(tone));
+				double wrong = 0, whole = 0;
+				for (int i = 0; i < tone.length; i++) {
+					wrong += Math.pow(back[i] - tone[i], 2);
+					whole += Math.pow(tone[i], 2);
+				}
+				say("clean word=" + (int) out[0] + " (778 before) between=" + (int) out[1] + " (355 before) most=" + most + " codec=" + (int) (10 * Math.log10(whole / wrong)) + "dB " + (out[0] > 1500 && out[0] > out[1] * 20 ? "good" : "BAD"));
+			}
 			case "low" -> PhoneView.lower(Integer.parseInt(arg));
 			case "publish" -> say("publish " + Insta.publish(Store.photo(Store.album().getFirst()), arg, false));
 			case "like" -> Insta.like(Insta.feed.getFirst());

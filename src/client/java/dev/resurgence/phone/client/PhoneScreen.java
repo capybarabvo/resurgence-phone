@@ -136,6 +136,10 @@ public final class PhoneScreen extends Screen {
 			PhoneUi.volume(PhoneClient.LOUDER.matches(event) ? 10 : -10);
 			return true;
 		}
+		if (PhoneClient.NEXT.matches(event) && !PhoneUi.typing()) {
+			if (!again) PhoneClient.next();
+			return true;
+		}
 		if (PhoneUi.key(event.key(), again)) return true;
 		if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
 			PhoneUi.enter();

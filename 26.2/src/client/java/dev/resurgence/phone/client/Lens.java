@@ -222,6 +222,7 @@ public final class Lens {
 		rendering = true;
 		// the world pass leaves its fog on, and the items of the hotbar drawn afterwards would be covered by it
 		GpuBufferSlice oldFog = RenderSystem.getShaderFog();
+		Matrix4f sodium = sodiumProjection(renderer), sodiumOld = sodium == null ? null : new Matrix4f(sodium);
 		RenderSystem.backupProjectionMatrix();
 		try {
 			aim(mc, camera, player, partial);
@@ -243,12 +244,14 @@ public final class Lens {
 			level.shouldShowEntityOutlines = false; // their picture is as large as the window
 
 			RenderSystem.setProjectionMatrix(projection.getBuffer(level.cameraRenderState.projectionMatrix), ProjectionType.PERSPECTIVE);
+			if (sodium != null) sodium.set(level.cameraRenderState.projectionMatrix);
 			mc.levelRenderer.render(pool, delta, false, level.cameraRenderState, level.cameraRenderState.viewRotationMatrix, fog, fogColor, sky);
 			pool.endFrame();
 			develop(far, w, h, cropX, cropY, extraLight);
 		} finally {
 			NvidiumHelp.forget();
 			giveBack(main);
+			if (sodium != null) sodium.set(sodiumOld);
 			rendering = false;
 			camera.update(delta); // back to the eyes of the player
 			renderer.extractCamera(delta, world, camera.getCameraEntityPartialTicks(delta));
@@ -260,6 +263,24 @@ public final class Lens {
 		if (readyW == 0) mc.getTextureManager().register(TEXTURE, HANDLE);
 		readyW = w;
 		readyH = h;
+	}
+
+	private static boolean sodiumAsked;
+	private static java.lang.reflect.Method sodiumGet;
+
+	/** Sodium draws the blocks with its own copy of the perspective, taken only from the player's view; null without Sodium. */
+	private static Matrix4f sodiumProjection(GameRenderer renderer) {
+		try {
+			if (!sodiumAsked) {
+				sodiumAsked = true;
+				if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium")) sodiumGet = renderer.getClass().getMethod("sodium$getProjectionMatrix");
+			}
+			return sodiumGet != null && sodiumGet.invoke(renderer) instanceof Matrix4f m ? m : null;
+		} catch (ReflectiveOperationException e) {
+			sodiumGet = null;
+			dev.resurgence.phone.ResurgencePhone.LOG.warn("This version of Sodium is not known: the phone camera cannot zoom on the blocks", e);
+			return null;
+		}
 	}
 
 	private static GpuTexture color, depth;

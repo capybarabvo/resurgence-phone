@@ -15,8 +15,12 @@ import java.util.List;
 final class Clip {
 	private Clip() {}
 
-	/** Versions before 4.5.1 do not show a video of more than 14 pieces: only the ones that need them have more. */
-	static final int MAX_SECONDS = 30, PART = 390_000, FEW_PARTS = 14, MAX_PARTS = 28;
+	/**
+	 * Versions before 4.5.1 do not show a video of more than 14 pieces, and versions before 4.6 none of more than 28 or of
+	 * more than half a minute: only the ones that need them have more.
+	 */
+	static final int MAX_SECONDS = 120, PART = 390_000, FEW_PARTS = 14, MAX_PARTS = 56;
+	private static final int SHORT = 30, SHORT_PARTS = 28;
 	private static final int[] SIDES = {960, 800, 640, 480};
 	private static final int MAGIC = 0x52504331, EVERY = 2, SOUND = Voice.FRAME / 2 + 3;
 
@@ -28,7 +32,8 @@ final class Clip {
 			if (tape.sounds().size() >= total) for (int i = 0; i < total; i++) pcm.write(tape.read(tape.sounds().get(i)));
 			byte[] raw = pcm.toByteArray();
 			int packets = raw.length / 2 / Voice.FRAME;
-			long few = (long) PART * FEW_PARTS - packets * SOUND - 12, many = (long) PART * MAX_PARTS - packets * SOUND - 12;
+			int parts = total <= SHORT * Video.FPS ? SHORT_PARTS : MAX_PARTS;
+			long few = (long) PART * FEW_PARTS - packets * SOUND - 12, many = (long) PART * parts - packets * SOUND - 12;
 			for (float[] way : ways(tape, count, few, many)) {
 				ByteArrayOutputStream all = new ByteArrayOutputStream();
 				DataOutputStream out = new DataOutputStream(all);
@@ -46,7 +51,7 @@ final class Clip {
 					for (int i = 0, at = p * Voice.FRAME * 2; i < one.length; i++, at += 2) one[i] = (short) (raw[at] & 0xFF | raw[at + 1] << 8);
 					out.write(Voice.encode(one));
 				}
-				if (all.size() <= PART * MAX_PARTS) return all.toByteArray();
+				if (all.size() <= PART * parts) return all.toByteArray();
 			}
 		}
 		throw new IOException("The video is too heavy");

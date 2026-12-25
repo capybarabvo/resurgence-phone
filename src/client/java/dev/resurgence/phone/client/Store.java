@@ -61,6 +61,8 @@ public final class Store {
 		public String skipped = "";
 		/** Which phone it is, see {@link Phones}. */
 		public String model = "";
+		/** The letters of the phone, see {@link SmoothFont}; empty for the usual ones. */
+		public String font = "";
 		/** Colours of its back and frame, 0 for the ones of the model. */
 		public int back, frame;
 	}

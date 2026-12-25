@@ -2,6 +2,7 @@ package dev.resurgence.phone.client;
 
 import dev.resurgence.phone.ResurgencePhone;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
@@ -107,12 +108,89 @@ final class Devices {
 	}
 
 	/** An open microphone, whatever it speaks turned into the sound of the calls. */
+	/** Makes a voice clear: no rumble, less noise between the words, always about as loud, and never cut at the top. */
+	static final class Clean {
+		private static final int TAPS = 31;
+		private static final double[] LOW = new double[TAPS];
+		/** High pass at 90 Hz. */
+		private static final double A1, A2, B;
+
+		static {
+			double sum = 0;
+			for (int i = 0; i < TAPS; i++) {
+				double t = i - TAPS / 2, x = Math.PI * 0.46 * t;
+				LOW[i] = (t == 0 ? 1 : Math.sin(x) / x) * (0.54 + 0.46 * Math.cos(2 * Math.PI * t / (TAPS - 1)));
+				sum += LOW[i];
+			}
+			for (int i = 0; i < TAPS; i++) LOW[i] /= sum;
+			double w = 2 * Math.PI * 90 / Voice.RATE, alpha = Math.sin(w) / Math.sqrt(2), a0 = 1 + alpha;
+			A1 = -2 * Math.cos(w) / a0;
+			A2 = (1 - alpha) / a0;
+			B = (1 + Math.cos(w)) / 2 / a0;
+		}
+
+		private double[] before = new double[TAPS - 1];
+		private double x1, x2, y1, y2, floor = 60, gain = 1, open = 1, last = 1;
+		private int hold;
+
+		/** Half of the samples; what is too high for them is taken away first, or it would be heard as a whistle. */
+		void halve(byte[] raw, int channels, short[] out) {
+			int n = out.length * 2;
+			double[] in = Arrays.copyOf(before, TAPS - 1 + n);
+			for (int i = 0; i < n; i++) {
+				int sum = 0;
+				for (int c = 0; c < channels; c++) {
+					int at = (i * channels + c) * 2;
+					sum += (short) (raw[at] & 0xFF | raw[at + 1] << 8);
+				}
+				in[TAPS - 1 + i] = sum / (double) channels;
+			}
+			for (int i = 0; i < out.length; i++) {
+				double v = 0;
+				for (int k = 0; k < TAPS; k++) v += in[i * 2 + 1 + k] * LOW[k];
+				out[i] = (short) Math.clamp(Math.round(v), -32768, 32767);
+			}
+			before = Arrays.copyOfRange(in, n, n + TAPS - 1);
+		}
+
+		void run(short[] pcm, double boost) {
+			double[] v = new double[pcm.length];
+			double sum = 0;
+			for (int i = 0; i < v.length; i++) {
+				double x = pcm[i], y = B * (x - 2 * x1 + x2) - A1 * y1 - A2 * y2;
+				x2 = x1;
+				x1 = x;
+				y2 = y1;
+				y1 = y;
+				v[i] = y;
+				sum += y * y;
+			}
+			double loud = Math.sqrt(sum / v.length);
+			// what is always there is noise; it falls at once and rises slowly
+			floor = loud < floor ? floor * 0.8 + loud * 0.2 : Math.min(400, floor * 1.004 + 0.02);
+			if (loud > floor * 2.5 && loud * boost > QUIET / 2.0) {
+				hold = 12;
+				double want = Math.clamp(3200 / loud, 0.5, 4);
+				gain += (want - gain) * (want < gain ? 0.12 : 0.03);
+			} else hold--;
+			open += ((hold > 0 ? 1 : 0.25) - open) * (hold > 0 ? 0.7 : 0.15);
+			double to = gain * open * boost;
+			for (int i = 0; i < v.length; i++) {
+				double s = v[i] * (last + (to - last) * (i + 1) / v.length), a = Math.abs(s);
+				if (a > 20_000) s = Math.signum(s) * (20_000 + 12_000 * Math.tanh((a - 20_000) / 12_000));
+				pcm[i] = (short) Math.round(s);
+			}
+			last = to;
+		}
+	}
+
 	static final class Microphone implements AutoCloseable {
 		// what most microphones know first, then what is left for the difficult ones
-		private static final int[][] FORMATS = {{Voice.RATE, 1}, {48_000, 1}, {48_000, 2}, {44_100, 1}, {44_100, 2}, {16_000, 1}};
+		private static final int[][] FORMATS = {{48_000, 1}, {48_000, 2}, {Voice.RATE, 1}, {44_100, 1}, {44_100, 2}, {16_000, 1}};
 		private final TargetDataLine line;
 		private final int channels, frames;
 		private final byte[] raw;
+		private final Clean clean = new Clean();
 		/** Which one of the settings this is. */
 		final String name;
 
@@ -148,9 +226,9 @@ final class Devices {
 		/** The next 20 ms; false when the device has gone away. */
 		boolean read(short[] pcm) {
 			if (line.read(raw, 0, raw.length) < raw.length) return false;
-			convert(raw, frames, channels, pcm);
-			int boost = Store.settings.boost;
-			if (boost != 100) for (int i = 0; i < pcm.length; i++) pcm[i] = (short) Math.clamp(pcm[i] * boost / 100, -32768, 32767);
+			if (frames == pcm.length * 2) clean.halve(raw, channels, pcm);
+			else convert(raw, frames, channels, pcm);
+			clean.run(pcm, Store.settings.boost / 100.0);
 			return true;
 		}
 

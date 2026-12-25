@@ -9,6 +9,12 @@ import java.util.Map;
 /** The clean letters of a modern phone, from the fonts of this computer. Prepared in the background: the first use is slow. */
 final class SmoothFont {
 	private static final String[] WANTED = {"Segoe UI", "SF Pro Text", "Helvetica Neue", "Roboto", "Inter", "Noto Sans", "DejaVu Sans"};
+	/** The ones the player can choose, where the computer has them; the first is the usual one, the second the letters of the game. */
+	static final String GAME = "minecraft";
+	private static final String[] CHOICE = {"", GAME, "Bahnschrift", "Arial Rounded MT Bold", "Comic Sans MS", "Georgia", "Consolas", "Impact", "Trebuchet MS", "Courier New", "Segoe Print", "Segoe Script", "Ink Free", "Futura", "Menlo", "Ubuntu", "Noto Serif"};
+	/** For the page that shows them: null for the letters of the game. */
+	record Sample(String key, SmoothFont font) {}
+	static volatile java.util.List<Sample> samples = java.util.List.of();
 	private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
 	private static volatile SmoothFont ready;
 
@@ -36,26 +42,55 @@ final class SmoothFont {
 		return ready;
 	}
 
-	static void prepare() {
+	/** The letters of the whole phone. A font that is not on this computer gives the usual one. */
+	static void use(String key) {
 		Store.IO.execute(() -> {
 			try {
-				Font any = new Font(Font.SANS_SERIF, Font.PLAIN, 20), found = any;
-				for (String name : WANTED) {
-					Font f = new Font(name, Font.PLAIN, 20);
-					if (f.getFamily().equalsIgnoreCase(name)) {
-						found = f;
-						break;
-					}
+				SmoothFont f = null;
+				if (!key.equals(GAME)) {
+					f = key.isEmpty() ? null : load(key);
+					if (f == null) f = load(WANTED);
+					if (!f.good()) return;
+					f.warm();
 				}
-				SmoothFont f = new SmoothFont(found, any);
-				if (!(f.scale > 1 && f.scale < 30)) return;
-				f.warm();
 				ready = f;
 				PhoneUi.dirty();
 			} catch (Throwable e) {
 				dev.resurgence.phone.ResurgencePhone.LOG.warn("No smooth fonts here, using the game's letters", e);
 			}
 		});
+	}
+
+	/** Looks for the fonts that can be chosen here. */
+	static void look() {
+		if (!samples.isEmpty()) return;
+		Store.IO.execute(() -> {
+			java.util.List<Sample> all = new java.util.ArrayList<>();
+			try {
+				for (String key : CHOICE) {
+					SmoothFont f = key.equals(GAME) ? null : key.isEmpty() ? load(WANTED) : load(key);
+					if (key.equals(GAME) || f != null && f.good()) all.add(new Sample(key, f));
+				}
+			} catch (Throwable e) {
+				dev.resurgence.phone.ResurgencePhone.LOG.warn("Cannot look at the fonts", e);
+			}
+			samples = java.util.List.copyOf(all);
+			PhoneUi.dirty();
+		});
+	}
+
+	private boolean good() {
+		return scale > 1 && scale < 30;
+	}
+
+	/** The first of these that is here; null when one alone was wanted and is not. */
+	private static SmoothFont load(String... names) {
+		Font any = new Font(Font.SANS_SERIF, Font.PLAIN, 20);
+		for (String name : names) {
+			Font f = new Font(name, Font.PLAIN, 20);
+			if (f.getFamily(java.util.Locale.ROOT).equalsIgnoreCase(name) || f.getFontName(java.util.Locale.ROOT).equalsIgnoreCase(name)) return new SmoothFont(f, any);
+		}
+		return names.length == 1 ? null : new SmoothFont(any, any);
 	}
 
 	/** The first letters and shapes take Java more than a second: not when the phone is in front of the eyes. */

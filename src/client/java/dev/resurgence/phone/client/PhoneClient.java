@@ -24,11 +24,14 @@ public final class PhoneClient implements ClientModInitializer {
 	static final KeyMapping LOUDER = new KeyMapping("key.resurgence_phone.louder", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PAGE_UP, KEYS);
 	static final KeyMapping QUIETER = new KeyMapping("key.resurgence_phone.quieter", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PAGE_DOWN, KEYS);
 
+	/** The next short, or the next song. */
+	static final KeyMapping NEXT = new KeyMapping("key.resurgence_phone.next", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_END, KEYS);
+
 	private static boolean started, reminded;
 
 	@Override
 	public void onInitializeClient() {
-		SmoothFont.prepare();
+		SmoothFont.use("");
 		KeyBindingHelper.registerKeyBinding(OPEN);
 		KeyBindingHelper.registerKeyBinding(STOW);
 		KeyBindingHelper.registerKeyBinding(LOWER);
@@ -36,6 +39,7 @@ public final class PhoneClient implements ClientModInitializer {
 		KeyBindingHelper.registerKeyBinding(TURN);
 		KeyBindingHelper.registerKeyBinding(LOUDER);
 		KeyBindingHelper.registerKeyBinding(QUIETER);
+		KeyBindingHelper.registerKeyBinding(NEXT);
 		HudElementRegistry.addLast(ResurgencePhone.id("strip"), PhoneHud::render);
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
@@ -48,16 +52,19 @@ public final class PhoneClient implements ClientModInitializer {
 		ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
 			// only now the game knows who plays
 			Store.loadSettings();
+			if (!Store.settings.font.isEmpty()) SmoothFont.use(Store.settings.font);
 			Store.openBook();
 			Games.load();
 			Vault.load();
 			Insta.load();
+			Tunes.load();
 			Account.load();
 			started = true;
 		});
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
 			Video.finish();
 			Tube.stop();
+			Tunes.stop();
 			Link.bye();
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(PhoneClient::tick);
@@ -118,8 +125,14 @@ public final class PhoneClient implements ClientModInitializer {
 		else if (!CallClient.active() && seen != null) PhoneUi.follow(seen);
 	}
 
+	/** The key for the next one: the short on the screen, or else the song. */
+	static void next() {
+		if (!(PhoneUi.app == PhoneUi.App.TUBE && PhoneView.out() && Tube.next(1))) Tunes.next();
+	}
+
 	private static void tick(Minecraft mc) {
 		if (!started) return;
+		Tunes.tick();
 		Account.tick();
 		if (!Account.open && !reminded && mc.player != null && mc.screen == null && mc.player.tickCount > 100) {
 			reminded = true;
@@ -129,6 +142,7 @@ public final class PhoneClient implements ClientModInitializer {
 		while (STOW.consumeClick()) stow();
 		while (LOWER.consumeClick()) PhoneView.lower(1);
 		while (HIGHER.consumeClick()) PhoneView.lower(-1);
+		while (NEXT.consumeClick()) next();
 		while (TURN.consumeClick()) if (PhoneView.out()) PhoneUi.turn();
 		while (LOUDER.consumeClick()) if (PhoneView.out()) PhoneUi.volume(10);
 		while (QUIETER.consumeClick()) if (PhoneView.out()) PhoneUi.volume(-10);
