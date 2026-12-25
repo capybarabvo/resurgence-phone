@@ -370,6 +370,7 @@
   "resurgence_phone.how.chess": "Click or drag the pieces. Castling: move the king two squares or onto the rook. During the other's turn you can premove",
   "key.resurgence_phone.lower": "Lower the phone (camera)",
   "key.resurgence_phone.higher": "Raise the phone (camera)",
+  "key.resurgence_phone.turn": "Turn the phone (upright / on its side)",
   "resurgence_phone.set.model": "Model",
   "resurgence_phone.model.fold": "It opens when you raise it",
   "resurgence_phone.set.record": "Record screen",
@@ -442,5 +443,14 @@
   "resurgence_phone.insta.report_again": "Press again to report it",
   "resurgence_phone.insta.refused": "The bridge refused a post",
   "resurgence_phone.insta.sure": "Sure?",
-  "resurgence_phone.set.code": "Unlock code"
+  "resurgence_phone.set.code": "Unlock code",
+  "resurgence_phone.set.turn": "Orientation",
+  "resurgence_phone.turn.lies": "on its side (key %s)",
+  "resurgence_phone.turn.stands": "upright (key %s)",
+  "resurgence_phone.silence.on": "You no longer hear %s",
+  "resurgence_phone.silence.off": "You hear %s again",
+  "resurgence_phone.silence.you": "silenced by you",
+  "resurgence_phone.silence.me": "does not hear you",
+  "resurgence_phone.silence.by": "do not hear you: %s",
+  "resurgence_phone.account.back": "Your friends are back"
 }

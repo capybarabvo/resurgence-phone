@@ -55,8 +55,9 @@ final class Video {
 
 		Take(boolean screen) {
 			this.screen = screen;
-			w = screen ? Ui.W * Ui.S : Lens.width;
-			h = screen ? Ui.H * Ui.S : Lens.height;
+			boolean wide = PhoneView.lying();
+			w = screen ? (wide ? Ui.H : Ui.W) * Ui.S : Lens.width;
+			h = screen ? (wide ? Ui.W : Ui.H) * Ui.S : Lens.height;
 		}
 	}
 
@@ -72,6 +73,11 @@ final class Video {
 
 	static boolean camera() {
 		return take != null && !take.screen;
+	}
+
+	/** The video that is being recorded is wider than high. */
+	static boolean lying() {
+		return take != null && take.w > take.h;
 	}
 
 	static boolean screen() {

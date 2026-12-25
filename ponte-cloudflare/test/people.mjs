@@ -64,4 +64,30 @@ r = await feed(start); assert.deepEqual(r.map(e => [e.kind, e.target]), [["gone"
 assert.equal((await fetch(BASE + "/v3/public/photo/" + hash)).status, 404);
 assert.equal((await a.say("post", { id: "q" + run, photo: hash })).status, 200); assert.equal((await a.say("delete", { target: "q" + run })).status, 200);
 assert.deepEqual((await feed(r[0].n)).map(e => e.kind), ["delete"]);
+// the administrator: only where the secret is
+import { existsSync, readFileSync } from "node:fs"; import { homedir } from "node:os";
+const file = homedir() + "/.resurgence-phone/admin.key";
+assert.equal((await a.call("admin/list", "GET")).status, 404); assert.equal((await a.call("admin/list", "GET", undefined, { "X-Admin": hex(32) })).status, 404);
+if (existsSync(file)) {
+	const secret = { "X-Admin": readFileSync(file, "utf8").trim() }, admin = path => a.call("admin/" + path, "GET", undefined, secret);
+	const [seen] = await (await admin("list?name=" + b.name)).json(); assert.equal(seen.id, b.id); assert.equal(seen.open, 0); assert.equal(seen.code, undefined);
+	await b.call("vault", "POST", "one"); await b.call("vault", "POST", "two"); await b.call("vault", "POST", "three");
+	let copies = await (await admin("copies?id=" + b.id)).json(); assert.deepEqual(copies.map(c => [c.size, c.same]), [[3, 1]], "one copy a day, the first");
+	// an older copy goes back, and the phone takes it before it writes again
+	assert.equal((await admin(`back?id=${c.id}&n=${copies[0].n}`)).status, 404, "not to another player");
+	assert.equal((await admin(`back?id=${b.id}&n=${copies[0].n}`)).status, 200);
+	assert.equal((await b.call("vault", "POST", "four")).status, 409);
+	r = await b.login(); assert.equal(r.headers.get("X-Back"), "1"); assert.equal(await r.text(), "one");
+	r = await b.login(); assert.equal(r.headers.get("X-Back"), null); assert.equal((await b.call("vault", "POST", "four")).status, 200);
+	// a forgotten code
+	for (let i = 0; i < 5; i++) await b.login({ "X-Auth": hex(32) });
+	assert.equal((await b.login()).status, 429); assert.equal((await admin("unlock?id=" + b.id)).status, 200); assert.equal((await b.login()).status, 200);
+	const before = b.auth; assert.equal((await admin("reset?id=" + b.id)).status, 200);
+	assert.equal((await b.call("account")).status, 410); assert.equal((await b.call("vault", "POST", "x")).status, 410);
+	b.auth = hex(32); assert.equal((await b.login()).status, 201); assert.equal((await b.login()).status, 200); assert.equal((await b.login({ "X-Auth": before })).status, 401);
+	// back to before the reset, with the code of then
+	copies = await (await admin("copies?id=" + b.id)).json(); assert.equal(copies[0].same, 0);
+	await admin(`back?id=${b.id}&n=${copies[0].n}`); b.auth = before; assert.equal(await (await b.login()).text(), "four");
+	for (let i = 0; i < 12; i++) { const all = await (await admin("copies?id=" + b.id)).json(); assert.ok(all.length <= 10); assert.equal((await admin(`back?id=${b.id}&n=${all.at(-1).n}`)).status, 200); }
+} else console.log("no admin.key here: that part was not tried");
 console.log("people: all good"); process.exit(0);

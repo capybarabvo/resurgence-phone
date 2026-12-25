@@ -523,6 +523,8 @@ final class Solo {
 	static final class Flap {
 		static final double W = 148, H = 214, AT = 42, WIDE = 24, GAP = 66, RADIUS = 6;
 		double y = H / 2, speed;
+		/** How much of the way ahead is on the screen. */
+		double seen = W;
 		/** Left edge, middle of the gap, 1 when already counted. */
 		final List<double[]> columns = new ArrayList<>();
 		int score;
@@ -549,11 +551,11 @@ final class Solo {
 			speed = Math.min(190, speed + 390 * dt);
 			y += speed * dt;
 			way += pace() * dt;
-			if (columns.isEmpty() || columns.getLast()[0] < W - 84) {
+			while (columns.isEmpty() || columns.getLast()[0] < seen - 84) {
 				double low = GAP / 2 + 16, middle = low + random.nextDouble() * (H - 2 * low);
 				// never further from the last one than the chicken can fly
 				if (!columns.isEmpty()) middle = Math.clamp(middle, columns.getLast()[1] - 46, columns.getLast()[1] + 46);
-				columns.add(new double[] {W + 6, middle, 0});
+				columns.add(new double[] {columns.isEmpty() ? W + 6 : columns.getLast()[0] + 90, middle, 0});
 			}
 			for (double[] c : columns) {
 				c[0] -= pace() * dt;

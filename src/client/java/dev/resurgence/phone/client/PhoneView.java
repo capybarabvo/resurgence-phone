@@ -49,7 +49,7 @@ public final class PhoneView {
 	/** The player put the phone away during a call. */
 	static boolean stowed;
 	private static float raise, show, dip, low, lowTo;
-	/** 1 when the phone lies on its side, for a wide video. */
+	/** 1 when the phone lies on its side. */
 	private static float turn;
 	private static long lastFrame;
 	private static int usingSent;
@@ -171,6 +171,19 @@ public final class PhoneView {
 	static void reset() {
 		stowed = held = false;
 		raise = show = dip = low = lowTo = turn = 0;
+		PhoneUi.turned = false;
+	}
+
+	/** Past the half of the turn, when the screen changes its shape. */
+	static boolean lying() {
+		return turn > 0.5F;
+	}
+
+	/** The screen is dark for a moment while it changes. */
+	private static int light() {
+		float k = Math.min(1, Math.abs(turn - 0.5F) * 5);
+		int v = (int) (255 * (0.06F + 0.94F * k * k));
+		return 0xFF000000 | v << 16 | v << 8 | v;
 	}
 
 	/** The camera can be held lower, to see the game over the phone and to film from there. */
@@ -200,6 +213,7 @@ public final class PhoneView {
 		float k = 1 - (float) Math.exp(-dt * 14);
 		raise = approach(raise, open() ? 1 : 0, k);
 		show = approach(show, wantsShow() ? 1 : 0, k);
+		if (!visible()) PhoneUi.turned = false; // back in the pocket
 		turn = approach(turn, PhoneUi.wide() ? 1 : 0, 1 - (float) Math.exp(-dt * 9));
 		if (!lowers()) lowTo = 0;
 		low = approach(low, lowTo, k);
@@ -221,7 +235,8 @@ public final class PhoneView {
 		float size = Phones.now().size() * wide(1), a = angle();
 		double wx = nx * t * mc.getWindow().getWidth() / mc.getWindow().getHeight() / size, wy = (ny * t + low * LOW) / size;
 		double x = wx * Math.cos(a) + wy * Math.sin(a) - unfolded() * WIDTH / 2, y = wy * Math.cos(a) - wx * Math.sin(a);
-		return new double[] {(x / WIDTH + 0.5) * Ui.W, (0.5 - y / HEIGHT) * Ui.H};
+		double px = (x / WIDTH + 0.5) * Ui.W, py = (0.5 - y / HEIGHT) * Ui.H;
+		return lying() ? new double[] {py, Ui.W - px} : new double[] {px, py};
 	}
 
 	/** How far the phone has turned on its side. */
@@ -334,21 +349,21 @@ public final class PhoneView {
 		Phones.Model model = Phones.now();
 		if (!model.fold()) {
 			plate(pose, out, light, model, 0, 0.045F);
-			glass(pose, out, PhoneUi.MAIN, PhoneUi.draws > 0, round(model) - EDGE);
+			glass(pose, out, PhoneUi.MAIN, round(model) - EDGE);
 			return;
 		}
 		// two halves: the left one is behind the other and turns around the hinge when the phone is raised
 		float thin = 0.024F, open = unfolded(), hinge = WIDTH / 2 + SEAM;
 		pose.translate(open * WIDTH / 2, 0, 0);
 		plate(pose, out, light, model, 1, thin);
-		glass(pose, out, PhoneUi.MAIN, PhoneUi.draws > 0, 0);
+		glass(pose, out, PhoneUi.MAIN, 0);
 		if (open < 0.01F) return;
 		pose.pushPose();
 		pose.translate(-hinge, 0, -thin);
 		pose.mulPose(Axis.YP.rotationDegrees(-180 * (1 - open)));
 		pose.translate(-hinge, 0, thin);
 		plate(pose, out, light, model, -1, thin);
-		glass(pose, out, PhoneUi.SIDE, PhoneUi.sideDrawn, 0);
+		glass(pose, out, PhoneUi.SIDE, 0);
 		pose.popPose();
 	}
 
@@ -368,25 +383,28 @@ public final class PhoneView {
 	}
 
 	/** The screen and the pictures behind it, cut round like the body so that no corner sticks out. */
-	private static void glass(PoseStack pose, SubmitNodeCollector out, Ui ui, boolean drawn, float round) {
+	private static void glass(PoseStack pose, SubmitNodeCollector out, Ui ui, float round) {
 		float w = WIDTH / 2, h = HEIGHT / 2;
 		List<Ui.Quad> quads = ui.quads;
+		boolean lie = ui.shownWide();
+		int light = light();
 		for (int i = 0; i < quads.size(); i++) {
 			Ui.Quad q = quads.get(i);
 			float z = 0.0015F + i * 0.0002F;
-			float x0 = -w + q.x() / Ui.W * WIDTH, x1 = -w + (q.x() + q.w()) / Ui.W * WIDTH;
-			float y0 = h - q.y() / Ui.H * HEIGHT, y1 = h - (q.y() + q.h()) / Ui.H * HEIGHT;
+			// on its side the picture begins at the top of the phone, and its upper edge is the right one
+			float x0 = lie ? w - (q.y() + q.h()) / Ui.W * WIDTH : -w + q.x() / Ui.W * WIDTH, x1 = lie ? w - q.y() / Ui.W * WIDTH : -w + (q.x() + q.w()) / Ui.W * WIDTH;
+			float y0 = h - (lie ? q.x() : q.y()) / Ui.H * HEIGHT, y1 = h - (lie ? q.x() + q.w() : q.y() + q.h()) / Ui.H * HEIGHT;
 			out.order(1 + i).submitCustomGeometry(pose, RenderTypes.text(q.texture()),
-					(m, v) -> screen(m, v, x0, y0, x1, y1, z, q.u0(), q.v0(), q.u1(), q.v1(), round));
+					(m, v) -> screen(m, v, x0, y0, x1, y1, z, q.u0(), q.v0(), q.u1(), q.v1(), round, lie, light));
 		}
-		if (drawn) {
+		if (ui.texture() != null) {
 			float z = 0.002F + quads.size() * 0.0002F;
-			out.order(2 + quads.size()).submitCustomGeometry(pose, RenderTypes.text(ui.id), (m, v) -> screen(m, v, -w, h, w, -h, z, 0, 0, 1, 1, round));
+			out.order(2 + quads.size()).submitCustomGeometry(pose, RenderTypes.text(ui.texture()), (m, v) -> screen(m, v, -w, h, w, -h, z, 0, 0, 1, 1, round, lie, light));
 		}
 	}
 
 	/** One picture in horizontal strips; near the top and the bottom they get narrower. */
-	private static void screen(PoseStack.Pose m, VertexConsumer v, float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, float round) {
+	private static void screen(PoseStack.Pose m, VertexConsumer v, float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, float round, boolean lie, int light) {
 		float[] ys = new float[2 * CURVE + 4];
 		int n = 0;
 		ys[n++] = y0;
@@ -400,11 +418,12 @@ public final class PhoneView {
 		for (int i = 0; i + 1 < n; i++) {
 			float top = ys[i], bottom = ys[i + 1], t = half(top, round), b = half(bottom, round);
 			float tl = Math.clamp(x0, -t, t), tr = Math.clamp(x1, -t, t), bl = Math.clamp(x0, -b, b), br = Math.clamp(x1, -b, b);
-			float vt = v0 + (v1 - v0) * (top - y0) / (y1 - y0), vb = v0 + (v1 - v0) * (bottom - y0) / (y1 - y0), k = (u1 - u0) / (x1 - x0);
-			v.addVertex(m, bl, bottom, z).setColor(-1).setUv(u0 + (bl - x0) * k, vb).setLight(full);
-			v.addVertex(m, br, bottom, z).setColor(-1).setUv(u0 + (br - x0) * k, vb).setLight(full);
-			v.addVertex(m, tr, top, z).setColor(-1).setUv(u0 + (tr - x0) * k, vt).setLight(full);
-			v.addVertex(m, tl, top, z).setColor(-1).setUv(u0 + (tl - x0) * k, vt).setLight(full);
+			float wide = x1 - x0, at = (top - y0) / (y1 - y0), ab = (bottom - y0) / (y1 - y0);
+			float[][] corners = {{bl, bottom, (bl - x0) / wide, ab}, {br, bottom, (br - x0) / wide, ab}, {tr, top, (tr - x0) / wide, at}, {tl, top, (tl - x0) / wide, at}};
+			for (float[] c : corners) {
+				float across = lie ? c[3] : c[2], down = lie ? 1 - c[2] : c[3];
+				v.addVertex(m, c[0], c[1], z).setColor(light).setUv(u0 + (u1 - u0) * across, v0 + (v1 - v0) * down).setLight(full);
+			}
 		}
 	}
 

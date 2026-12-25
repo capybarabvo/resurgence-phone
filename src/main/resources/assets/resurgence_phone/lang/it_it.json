@@ -370,6 +370,7 @@
   "resurgence_phone.how.chess": "Clicca o trascina i pezzi. Arrocco: porta il re di due caselle o sulla torre. Mentre tocca all'altro puoi preparare le premosse",
   "key.resurgence_phone.lower": "Abbassa il telefono (fotocamera)",
   "key.resurgence_phone.higher": "Alza il telefono (fotocamera)",
+  "key.resurgence_phone.turn": "Gira il telefono (verticale / orizzontale)",
   "resurgence_phone.set.model": "Modello",
   "resurgence_phone.model.fold": "Si apre quando lo alzi",
   "resurgence_phone.set.record": "Registra schermo",
@@ -442,5 +443,14 @@
   "resurgence_phone.insta.report_again": "Premi ancora per segnalarlo",
   "resurgence_phone.insta.refused": "Il ponte ha rifiutato un post",
   "resurgence_phone.insta.sure": "Sicuro?",
-  "resurgence_phone.set.code": "Codice di sblocco"
+  "resurgence_phone.set.code": "Codice di sblocco",
+  "resurgence_phone.set.turn": "Orientamento",
+  "resurgence_phone.turn.lies": "orizzontale (tasto %s)",
+  "resurgence_phone.turn.stands": "verticale (tasto %s)",
+  "resurgence_phone.silence.on": "Non senti più %s",
+  "resurgence_phone.silence.off": "Senti di nuovo %s",
+  "resurgence_phone.silence.you": "silenziato da te",
+  "resurgence_phone.silence.me": "non ti sente",
+  "resurgence_phone.silence.by": "non ti sente: %s",
+  "resurgence_phone.account.back": "I tuoi amici sono tornati"
 }

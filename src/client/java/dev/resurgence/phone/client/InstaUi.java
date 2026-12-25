@@ -34,23 +34,23 @@ final class InstaUi {
 			return;
 		}
 		String name = tr(onlyFollowed ? "insta.followed" : "insta.for_you");
-		double w = ui.width(name, 4);
-		ui.center(name, 76, 25, 4, INK);
-		ui.icon("down", 76 + w / 2 + 7, 30, 1.8, INK);
-		if (ui.clicked(76 - w / 2 - 6, 18, w + 26, 22)) {
+		double w = ui.width(name, 4), mid = ui.w / 2 - 4, r = ui.w - 160;
+		ui.center(name, mid, 25, 4, INK);
+		ui.icon("down", mid + w / 2 + 7, 30, 1.8, INK);
+		if (ui.clicked(mid - w / 2 - 6, 18, w + 26, 22)) {
 			onlyFollowed = !onlyFollowed;
 			scroll = 0;
 		}
-		ui.icon("heart", 146, 29, 4, INK);
+		ui.icon("heart", r + 146, 29, 4, INK);
 		List<Insta.Event> fresh = Insta.activity().stream().filter(e -> e.time > Insta.state.activity).toList();
-		if (ui.clicked(135, 18, 22, 22)) {
+		if (ui.clicked(r + 135, 18, 22, 22)) {
 			go(App.IACTIVITY);
 			return;
 		}
 		double top = 43;
 		if (Insta.tried && !Insta.reachable) {
-			ui.rect(0, 43, 160, 13, 0xFFB0661E);
-			ui.center(ui.trim(tr("insta.off"), 154, 2), 80, 47, 2, WHITE);
+			ui.rect(ui.left, 43, ui.full, 13, 0xFFB0661E);
+			ui.center(ui.trim(tr("insta.off"), ui.w - 6, 2), ui.w / 2, 47, 2, WHITE);
 			top = 56;
 		}
 		List<Insta.Post> all = Insta.feed.stream().filter(p -> !onlyFollowed || p.event.author.equals(Insta.me()) || Insta.follows(p.event.author)).toList();
@@ -59,7 +59,7 @@ final class InstaUi {
 		double y = list(top, BOTTOM, total);
 		if (y + 52 > top && stories(y)) return;
 		y += 52;
-		if (all.isEmpty()) ui.center(ui.trim(tr(onlyFollowed ? "insta.none_followed" : "insta.none"), 150, 2), 80, 160, 2, DIM);
+		if (all.isEmpty()) ui.center(ui.trim(tr(onlyFollowed ? "insta.none_followed" : "insta.none"), 150, 2), ui.w / 2, ui.lie ? 115 : 160, 2, DIM);
 		for (Insta.Post p : all) {
 			double h = height(p);
 			if (y + h > top && y < BOTTOM) {
@@ -77,8 +77,8 @@ final class InstaUi {
 	/** What is new, under the heart. */
 	private static void bubble(List<Insta.Event> fresh) {
 		int fans = (int) fresh.stream().filter(e -> e.kind.equals("follow")).count(), rest = fresh.size() - fans;
-		double w = (rest > 0 ? 17 : 0) + (fans > 0 ? 17 : 0) + 4, x = 154 - w;
-		ui.poly(0xFFFF3347, 142, 44, 146, 39.5, 150, 44);
+		double r = ui.w - 160, w = (rest > 0 ? 17 : 0) + (fans > 0 ? 17 : 0) + 4, x = r + 154 - w;
+		ui.poly(0xFFFF3347, r + 142, 44, r + 146, 39.5, r + 150, 44);
 		ui.round(x, 43.5, w, 14, 7, 0xFFFF3347);
 		if (rest > 0) {
 			ui.icon("heart", x + 8, 50.5, 2.2, WHITE);
@@ -93,24 +93,25 @@ final class InstaUi {
 
 	/** The row at the bottom of the main screens. */
 	private static void nav(int here) {
-		ui.rect(0, BOTTOM, 160, 40, here == 1 ? 0xFF000000 : BASE);
-		ui.rect(0, BOTTOM, 160, 0.4, LINE);
+		double top = low(BOTTOM), step = ui.w / 5;
+		ui.rect(ui.left, top, ui.full, 40, here == 1 ? 0xFF000000 : BASE);
+		ui.rect(ui.left, top, ui.full, 0.4, LINE);
 		String[] icons = {"home", "reels", "send", "search"};
 		App[] to = {App.INSTA, App.IREELS, App.MESSAGES, App.ISEARCH, App.IPROFILE};
 		int ink = here == 1 ? WHITE : INK;
-		if (here < 4) ui.round(5 + here * 32, BOTTOM + 3, 23, 17, 8.5, here == 1 ? 0x40FFFFFF : FIELD);
+		if (here < 4) ui.round((here + 0.5) * step - 11.5, top + 2, 23, 17, 8.5, here == 1 ? 0x40FFFFFF : FIELD);
 		for (int i = 0; i < 5; i++) {
-			double x = 16.5 + i * 32;
-			if (i < 4) ui.icon(icons[i], x, BOTTOM + 11.5, 3.2, ink);
+			double x = (i + 0.5) * step;
+			if (i < 4) ui.icon(icons[i], x, top + 10.5, 3.2, ink);
 			else {
-				if (here == 4) ui.round(x - 8, BOTTOM + 3.5, 16, 16, 3, ink);
-				face(Minecraft.getInstance().getUser().getProfileId(), x - 6.5, BOTTOM + 5, 13);
+				if (here == 4) ui.round(x - 8, top + 2.5, 16, 16, 3, ink);
+				face(Minecraft.getInstance().getUser().getProfileId(), x - 6.5, top + 4, 13);
 			}
 			if (i == 2 && unread() > 0) {
-				ui.disc(x + 7, BOTTOM + 5.5, 4.4, RED);
-				ui.center(unread() > 9 ? "9+" : "" + unread(), x + 7, BOTTOM + 3.4, 1.8, WHITE);
+				ui.disc(x + 7, top + 4.5, 4.4, RED);
+				ui.center(unread() > 9 ? "9+" : "" + unread(), x + 7, top + 2.4, 1.8, WHITE);
 			}
-			if (i != here && ui.clicked(x - 16, BOTTOM, 32, 22)) {
+			if (i != here && ui.clicked(x - step / 2, top, step, ui.lie ? 18.5 : 22)) {
 				if (i == 4) profile = Insta.me();
 				draft = "";
 				go(to[i]);
@@ -125,7 +126,8 @@ final class InstaUi {
 		List<String> who = new java.util.ArrayList<>(Insta.stories.keySet());
 		who.remove(me);
 		who.sort(java.util.Comparator.comparing(Insta.state.seen.isEmpty() ? a -> false : InstaUi::allSeen)); // the new ones first
-		storyShift = Math.clamp(storyShift, 0, Math.max(0, who.size() - 3));
+		int room = ui.lie ? 7 : 3;
+		storyShift = Math.clamp(storyShift, 0, Math.max(0, who.size() - room));
 		boolean mine = Insta.stories.containsKey(me);
 		circle(me, 21, y, Minecraft.getInstance().getUser().getProfileId(), tr("insta.your_story"));
 		ui.disc(32, y + 29, 5.4, BASE);
@@ -141,7 +143,7 @@ final class InstaUi {
 			tell(me);
 			return true;
 		}
-		for (int i = 0; i < Math.min(3, who.size() - storyShift); i++) {
+		for (int i = 0; i < Math.min(room, who.size() - storyShift); i++) {
 			String author = who.get(storyShift + i);
 			Insta.Event e = Insta.stories.get(author).getFirst().event;
 			double x = 60 + i * 39;
@@ -151,7 +153,7 @@ final class InstaUi {
 				return true;
 			}
 		}
-		if (storyShift + 3 < who.size() && ui.roundButton("right", 153, y + 18, 5, PANEL, INK)) storyShift++;
+		if (storyShift + room < who.size() && ui.roundButton("right", ui.w - 7, y + 18, 5, PANEL, INK)) storyShift++;
 		if (storyShift > 0 && ui.roundButton("back", 42, y + 18, 5, PANEL, INK)) storyShift--;
 		return false;
 	}
@@ -183,7 +185,7 @@ final class InstaUi {
 	}
 
 	private static double height(Insta.Post p) {
-		return 22 + 170 + 20 + caption(p).size() * 8 + 12;
+		return ui.lie ? 104 : 22 + 170 + 20 + caption(p).size() * 8 + 12;
 	}
 
 	/** "Follow" for the posts of the others. */
@@ -205,18 +207,21 @@ final class InstaUi {
 
 	/** Returns true when it opened another screen. */
 	private static boolean card(Insta.Post p, double y) {
-		boolean mine = p.event.author.equals(Insta.me());
+		boolean mine = p.event.author.equals(Insta.me()), lie = ui.lie;
+		// on its side the picture is at the left, all the rest beside it
+		double top = lie ? y : y + 22, tall = lie ? 98 : 170;
+		screen(p, 0, top, 160, tall);
+		if (p.video() && ui.clicked(0, top, 160, tall)) {
+			if (!p.event.id.equals(playing)) play(p);
+			else if (opened) Film.toggle();
+		}
+		ui.shift(160, 0);
 		face(p.event.game, 8, y + 3, 15);
 		ui.text(ui.trim(Insta.nameOf(p.event), 74, 2.6), 28, y + 4, 2.6, INK);
 		ui.text(p.event.waiting ? tr("insta.waiting") : when(p.event.time), 28, y + 13, 1.9, DIM);
 		if (!mine) follow(p.event.author, 112, y + 4, 42, false);
 		if (ui.clicked(6, y, 100, 21)) return visit(p.event.author);
-		screen(p, 0, y + 22, 160, 170);
-		if (p.video() && ui.clicked(0, y + 22, 160, 170)) {
-			if (!p.event.id.equals(playing)) play(p);
-			else if (opened) Film.toggle();
-		}
-		double a = y + 202;
+		double a = lie ? y + 88 : y + 202;
 		boolean liked = p.likes.contains(Insta.me());
 		ui.icon("heart", 15, a, 3, liked ? PINK : INK);
 		ui.text("" + p.likes.size(), 23, a - 2.5, 2, INK);
@@ -225,12 +230,14 @@ final class InstaUi {
 		ui.text("" + p.comments.size(), 59, a - 2.5, 2, INK);
 		boolean comments = ui.clicked(42, a - 9, 34, 18);
 		trash(p, 146, a, INK);
-		double t = y + 212;
-		for (String s : caption(p)) {
+		double t = lie ? y + 26 : y + 212;
+		List<String> said = caption(p);
+		for (String s : lie ? said.subList(0, Math.min(6, said.size())) : said) {
 			ui.text(s, 9, t, 2, INK);
 			t += 8;
 		}
-		ui.rect(8, t + 5, 144, 0.4, LINE);
+		ui.shift(0, 0);
+		ui.rect(8, lie ? y + 101 : t + 5, ui.w - 16, 0.4, LINE);
 		if (comments) discuss(p);
 		return comments;
 	}
@@ -267,9 +274,13 @@ final class InstaUi {
 			}
 		}
 		ui.rect(x, y, w, h, FIELD);
-		if (here && opened && Film.PICTURE.w > 0) ui.live(Film.PICTURE.id, Film.PICTURE.w, Film.PICTURE.h, false, false, x, y, w, h);
-		else if (img != null) ui.picture(img, x, y, w, h);
-		else ui.icon("insta", x + w / 2, y + h / 2, 5, DIM);
+		if (here && opened && Film.PICTURE.w > 0) {
+			double[] b = shape(Film.PICTURE.w, Film.PICTURE.h, x, y, w, h);
+			ui.live(Film.PICTURE.id, Film.PICTURE.w, Film.PICTURE.h, false, false, b[0], b[1], b[2], b[3]);
+		} else if (img != null) {
+			double[] b = shape(img.getWidth(), img.getHeight(), x, y, w, h);
+			ui.picture(img, b[0], b[1], b[2], b[3]);
+		} else ui.icon("insta", x + w / 2, y + h / 2, 5, DIM);
 		if (here && !opened) {
 			ui.round(x + w / 2 - 32, y + h / 2 - 7, 64, 14, 7, 0xA0000000);
 			ui.center(tr(Film.broken ? "video.broken" : "photo_loading"), x + w / 2, y + h / 2 - 2.6, 2, WHITE);
@@ -277,6 +288,11 @@ final class InstaUi {
 			ui.disc(x + w / 2, y + h / 2, 11, 0x90000000);
 			ui.icon("play", x + w / 2 + 1, y + h / 2, 3.6, WHITE);
 		}
+	}
+
+	/** Pictures of a phone that lay, and all of them on one that lies, are seen whole. */
+	private static double[] shape(int tw, int th, double x, double y, double w, double h) {
+		return ui.lie || tw > th ? Ui.whole(tw, th, x, y, w, h) : new double[] {x, y, w, h};
 	}
 
 	private static void play(Insta.Post p) {
@@ -298,10 +314,10 @@ final class InstaUi {
 	/** Only videos, one for each screen: the wheel goes to the next. */
 	static void reels() {
 		List<Insta.Post> all = Insta.feed.stream().filter(Insta.Post::video).toList();
-		ui.rect(0, 0, 160, 320, 0xFF000000);
+		ui.fill(0xFF000000);
 		if (all.isEmpty()) {
-			ui.icon("reels", 80, 130, 8, SOFT);
-			ui.center(tr("insta.no_reels"), 80, 160, 2, WHITE);
+			ui.icon("reels", ui.w / 2, ui.lie ? 65 : 130, 8, SOFT);
+			ui.center(tr("insta.no_reels"), ui.w / 2, ui.lie ? 95 : 160, 2, WHITE);
 			nav(1);
 			return;
 		}
@@ -309,45 +325,49 @@ final class InstaUi {
 		reel = Math.clamp(reel, 0, all.size() - 1);
 		Insta.Post p = all.get(reel);
 		if (!p.event.id.equals(playing)) play(p);
-		screen(p, 0, 0, 160, BOTTOM);
+		double foot = low(BOTTOM), r = ui.w - 160;
+		screen(p, ui.left, 0, ui.full, foot);
 		if (opened && !Film.playing && Film.total > 0 && Film.at >= Film.total - 1) Film.toggle(); // from the start again
-		ui.gradient(0, 0, 160, 34, 0x90000000, 0);
-		ui.gradient(0, 210, 160, 70, 0, 0xB0000000);
+		ui.gradient(ui.left, 0, ui.full, 34, 0x90000000, 0);
+		ui.gradient(ui.left, foot - 70, ui.full, 70, 0, 0xB0000000);
 		ui.text("Reel", 10, 22, 4, WHITE);
-		face(p.event.game, 8, 238, 14);
-		ui.text(ui.trim(Insta.nameOf(p.event), 50, 2.4), 26, 241.6, 2.4, WHITE);
+		face(p.event.game, 8, foot - 42, 14);
+		ui.text(ui.trim(Insta.nameOf(p.event), 50, 2.4), 26, foot - 38.4, 2.4, WHITE);
 		boolean mine = p.event.author.equals(Insta.me());
-		if (!mine) follow(p.event.author, 80, 238.6, 42, true);
-		List<String> text = ui.wrap(p.event.text, 122, 2);
-		for (int i = 0; i < Math.min(2, text.size()); i++) ui.text(text.get(i), 8, 258 + i * 9, 2, WHITE);
-		ui.icon("heart", 146, 178, 4, p.likes.contains(Insta.me()) ? PINK : WHITE);
-		ui.center("" + p.likes.size(), 146, 188, 2, WHITE);
-		if (ui.clicked(134, 166, 24, 30)) Insta.like(p);
-		ui.icon("message", 146, 212, 4, WHITE);
-		ui.center("" + p.comments.size(), 146, 222, 2, WHITE);
-		if (ui.clicked(134, 200, 24, 30)) {
+		if (!mine) follow(p.event.author, 80, foot - 41.4, 42, true);
+		List<String> text = ui.wrap(p.event.text, r + 122, 2);
+		for (int i = 0; i < Math.min(2, text.size()); i++) ui.text(text.get(i), 8, foot - 22 + i * 9, 2, WHITE);
+		ui.icon("heart", r + 146, foot - 102, 4, p.likes.contains(Insta.me()) ? PINK : WHITE);
+		ui.center("" + p.likes.size(), r + 146, foot - 92, 2, WHITE);
+		if (ui.clicked(r + 134, foot - 114, 24, 30)) Insta.like(p);
+		ui.icon("message", r + 146, foot - 68, 4, WHITE);
+		ui.center("" + p.comments.size(), r + 146, foot - 58, 2, WHITE);
+		if (ui.clicked(r + 134, foot - 80, 24, 30)) {
 			discuss(p);
 			return;
 		}
-		trash(p, 146, 246, WHITE);
-		if (ui.clicked(6, 234, 70, 20)) {
+		trash(p, r + 146, foot - 34, WHITE);
+		if (ui.clicked(6, foot - 46, 70, 20)) {
 			visit(p.event.author);
 			return;
 		}
-		if (ui.clicked(0, 40, 132, 190) && opened) Film.toggle();
+		if (ui.clicked(0, 40, r + 132, foot - 90) && opened) Film.toggle();
 		nav(1);
 	}
 
 	/** Everybody who did something here, and all the posts. */
 	static void search() {
-		ui.round(8, 20, 144, 18, 8, FIELD);
+		ui.round(8, 20, ui.w - 16, 18, 8, FIELD);
 		ui.icon("search", 18, 29, 2.4, DIM);
 		ui.text(draft.isEmpty() ? tr("insta.search") : ui.trim(draft, 116, 2), 27, 26.4, 2, draft.isEmpty() ? DIM : INK);
 		String look = draft.strip().toLowerCase(java.util.Locale.ROOT);
 		List<Insta.Event> who = Insta.people.values().stream().filter(e -> !e.author.equals(Insta.me()) && Insta.nameOf(e).toLowerCase(java.util.Locale.ROOT).contains(look)).toList();
 		List<Insta.Post> all = Insta.feed.stream().filter(p -> look.isEmpty() || p.event.text.toLowerCase(java.util.Locale.ROOT).contains(look)).toList();
-		double y = list(43, BOTTOM, who.size() * 24 + (all.size() + 2) / 3 * 53 + 8);
-		for (Insta.Event e : who) {
+		int cols = ui.lie ? 6 : 3;
+		double y0 = list(43, BOTTOM, lines(who.size()) * 24 + (all.size() + cols - 1) / cols * 53 + 8);
+		for (int i = 0; i < who.size(); i++) {
+			Insta.Event e = who.get(i);
+			double y = cell(i, y0, 24);
 			if (y > 19 && y < BOTTOM) {
 				face(e.game, 9, y + 4, 16);
 				ui.text(ui.trim(Insta.nameOf(e), 74, 2.6), 31, y + 5, 2.6, INK);
@@ -358,17 +378,17 @@ final class InstaUi {
 					return;
 				}
 			}
-			y += 24;
 		}
-		if (who.isEmpty() && all.isEmpty()) ui.center(tr("insta.nobody"), 80, 130, 2, DIM);
-		if (grid(all, y + 2, 43)) return;
+		ui.shift(ui.lie ? 2 : 0, 0);
+		if (who.isEmpty() && all.isEmpty()) ui.center(tr("insta.nobody"), ui.w / 2, ui.lie ? 90 : 130, 2, DIM);
+		if (grid(all, y0 + lines(who.size()) * 24 + 2, 43, cols)) return;
 		ui.unclip();
 		nav(3);
 	}
 
-	private static boolean grid(List<Insta.Post> all, double y0, double top) {
+	private static boolean grid(List<Insta.Post> all, double y0, double top, int cols) {
 		for (int i = 0; i < all.size(); i++) {
-			double x = 2 + i % 3 * 52.5, y = y0 + 3 + i / 3 * 53;
+			double x = 2 + i % cols * 52.5, y = y0 + 3 + i / cols * 53;
 			if (y < top - 53 || y > BOTTOM) continue;
 			ui.rect(x, y, 51, 51, FIELD);
 			BufferedImage img = Insta.photo(all.get(i));
@@ -387,8 +407,10 @@ final class InstaUi {
 		title(tr("insta.activity"), true);
 		List<Insta.Event> all = Insta.activity();
 		if (all.isEmpty()) empty("insta.no_activity");
-		double y = list(43, 298, all.size() * 27);
-		for (Insta.Event e : all) {
+		double y0 = list(43, 298, lines(all.size()) * 27);
+		for (int i = 0; i < all.size(); i++) {
+			Insta.Event e = all.get(i);
+			double y = cell(i, y0, 27);
 			if (y > 16 && y < 298) {
 				if (e.time > Insta.state.activity) ui.disc(4.5, y + 13, 1.6, accent());
 				face(e.game, 9, y + 5, 16);
@@ -408,7 +430,6 @@ final class InstaUi {
 					return;
 				}
 			}
-			y += 27;
 		}
 		ui.unclip();
 	}
@@ -433,16 +454,17 @@ final class InstaUi {
 		}
 		tale = Math.max(0, tale);
 		Insta.Post p = all.get(tale);
-		ui.rect(0, 0, 160, 320, 0xFF000000);
+		ui.fill(0xFF000000);
 		if (p.video() && !p.event.id.equals(playing)) play(p);
-		screen(p, 0, 0, 160, 320);
+		screen(p, ui.left, 0, ui.full, ui.h);
+		double r = ui.w - 160;
 		long now = System.currentTimeMillis();
 		boolean ready = p.video() ? opened && Film.total > 0 : Insta.photo(p) != null;
 		if (!ready || taleSince == 0) taleSince = now;
 		if (ready) Insta.seen(p);
 		double part = p.video() ? ready ? (Film.at + 1.0) / Film.total : 0 : (now - taleSince) / (double) STORY;
-		ui.gradient(0, 0, 160, 50, 0xA0000000, 0);
-		double w = (148.0 - (all.size() - 1) * 2) / all.size();
+		ui.gradient(ui.left, 0, ui.full, 50, 0xA0000000, 0);
+		double w = (r + 148 - (all.size() - 1) * 2) / all.size();
 		for (int i = 0; i < all.size(); i++) {
 			ui.round(6 + i * (w + 2), 18, w, 1.6, 0.8, 0x70FFFFFF);
 			double full = i < tale ? 1 : i == tale ? Math.min(1, part) : 0;
@@ -451,25 +473,27 @@ final class InstaUi {
 		face(p.event.game, 7, 24, 14);
 		ui.text(ui.trim(Insta.nameOf(p.event), 80, 2.4), 25, 26, 2.4, WHITE);
 		ui.text(when(p.event.time), 25, 34, 1.9, SOFT);
-		ui.icon("cross", 148, 31, 3, WHITE);
-		List<String> text = ui.wrap(p.event.text, 136, 2.4);
+		ui.icon("cross", r + 148, 31, 3, WHITE);
+		List<String> text = ui.wrap(p.event.text, r + 136, 2.4);
 		if (!p.event.text.isEmpty()) {
-			double h = Math.min(4, text.size()) * 10 + 6, y = 284 - h;
-			ui.round(6, y, 148, h, 6, 0x90000000);
+			double h = Math.min(4, text.size()) * 10 + 6, y = low(284) - h - (ui.lie ? 5 : 0);
+			ui.round(6, y, r + 148, h, 6, 0x90000000);
 			for (int i = 0; i < Math.min(4, text.size()); i++) ui.text(text.get(i), 12, y + 5 + i * 10, 2.4, WHITE);
 		}
 		boolean mine = p.event.author.equals(Insta.me());
-		if (mine) trash(p, 146, 294, WHITE);
+		double foot = ui.lie ? 154 : 294;
+		if (mine) trash(p, r + 146, foot, WHITE);
 		else {
-			ui.icon("heart", 146, 294, 4, p.likes.contains(Insta.me()) ? PINK : WHITE);
-			if (ui.clicked(136, 284, 20, 20)) Insta.like(p);
-			trash(p, 128, 31, WHITE);
+			ui.icon("heart", r + 146, foot, 4, p.likes.contains(Insta.me()) ? PINK : WHITE);
+			if (ui.clicked(r + 136, foot - 10, 20, 20)) Insta.like(p);
+			trash(p, r + 128, 31, WHITE);
 		}
-		if (ui.clicked(138, 21, 20, 20)) {
+		if (ui.clicked(r + 138, 21, 20, 20)) {
 			go(App.INSTA);
 			return;
 		}
-		int step = ui.clicked(0, 44, 50, 236) ? -1 : ui.clicked(50, 44, 110, 236) || ready && (p.video() ? !Film.playing && Film.at >= Film.total - 1 : part >= 1) ? 1 : 0;
+		double third = ui.w * 0.31;
+		int step = ui.clicked(0, 44, third, foot - 58) ? -1 : ui.clicked(third, 44, ui.w - third, foot - 58) || ready && (p.video() ? !Film.playing && Film.at >= Film.total - 1 : part >= 1) ? 1 : 0;
 		if (step != 0) {
 			tale += step;
 			taleSince = 0;
@@ -503,11 +527,14 @@ final class InstaUi {
 			empty("photo_loading");
 			return;
 		}
-		ui.picture(img, 35, 50, 90, 120);
+		ui.fit(48, 180, 0, 42);
+		double[] b = shape(img.getWidth(), img.getHeight(), 35, 50, 90, 120);
+		ui.picture(img, b[0], b[1], b[2], b[3]);
 		if (Store.isVideo(photo)) {
 			ui.icon("play", 80, 110, 5, WHITE);
 			ui.center(tr("insta.seconds", Clip.MAX_SECONDS), 80, 172, 2, DIM);
 		}
+		ui.fit(178, 278, 160, 42);
 		ui.round(8, 180, 144, 62, 6, FIELD);
 		List<String> lines = ui.wrap(draft, 132, 2);
 		for (int i = Math.max(0, lines.size() - 6); i < lines.size(); i++) ui.text(lines.get(i), 14, 185 + (i - Math.max(0, lines.size() - 6)) * 9, 2, INK);
@@ -542,15 +569,24 @@ final class InstaUi {
 			return;
 		}
 		title(tr("insta.comments"), true);
-		double total = 128 + (p.comments.isEmpty() ? 20 : 0);
+		boolean lie = ui.lie;
+		double total = (lie ? 0 : 128) + (p.comments.isEmpty() ? 20 : 0), py = 43, tall = 122;
+		if (lie) { // the picture stays at the left
+			tall = 116;
+			screen(p, 2, py, 156, tall);
+			ui.shift(160, 0);
+		}
 		for (Insta.Event e : p.comments) total += ui.wrap(e.text, 112, 2).size() * 8 + 20;
 		double y = list(43, 268, total);
-		if (y + 122 > 43) screen(p, 0, y, 160, 122);
-		if (p.video() && ui.clicked(0, y, 160, 122)) {
+		if (!lie) {
+			py = y;
+			if (y + tall > 43) screen(p, 0, y, 160, tall);
+			y += 124;
+		}
+		if (p.video() && ui.clicked(lie ? -158 : 0, py, lie ? 156 : 160, tall)) {
 			if (!p.event.id.equals(playing)) play(p);
 			else if (opened) Film.toggle();
 		}
-		y += 124;
 		if (p.comments.isEmpty()) ui.center(tr("insta.no_comments"), 80, y + 8, 2, DIM);
 		for (Insta.Event e : p.comments) {
 			List<String> lines = ui.wrap(e.text, 112, 2);
@@ -564,12 +600,14 @@ final class InstaUi {
 			y += h;
 		}
 		ui.unclip();
-		ui.rect(0, 270, 160, 50, BASE);
-		ui.round(8, 277, 124, 16, 8, FIELD);
+		ui.shift(160, 0);
+		double foot = low(277);
+		ui.rect(0, foot - 7, 160, 50, BASE);
+		ui.round(8, foot, 124, 16, 8, FIELD);
 		String shown = draft;
 		while (ui.width(shown, 2) > 112) shown = shown.substring(shown.offsetByCodePoints(0, 1));
-		ui.text(draft.isEmpty() ? tr("write") : shown, 14, 282, 2, draft.isEmpty() ? DIM : INK);
-		if (ui.roundButton("send", 145, 285, 10, PINK, WHITE)) sendComment();
+		ui.text(draft.isEmpty() ? tr("write") : shown, 14, foot + 5, 2, draft.isEmpty() ? DIM : INK);
+		if (ui.roundButton("send", 145, foot + 8, 10, PINK, WHITE)) sendComment();
 	}
 
 	static void sendComment() {
@@ -602,10 +640,11 @@ final class InstaUi {
 			ui.center("" + numbers[i], 63 + i * 38, 54, 3.4, INK);
 			ui.center(ui.trim(tr(names[i]), 37, 1.9), 63 + i * 38, 67, 1.9, DIM);
 		}
-		double top = mine ? 86 : 104;
+		double top = ui.lie ? 43 : mine ? 86 : 104;
 		if (!mine) follow(profile, 8, 86, 144, false);
+		ui.shift(160, 0);
 		double y0 = list(top, BOTTOM, (all.size() + 2) / 3 * 53 + 4);
-		if (grid(all, y0, top)) return;
+		if (grid(all, y0, top, 3)) return;
 		ui.unclip();
 		nav(mine ? 4 : 5);
 	}

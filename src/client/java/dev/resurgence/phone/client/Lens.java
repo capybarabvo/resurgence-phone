@@ -236,7 +236,8 @@ public final class Lens {
 			updateGlobals(mc, renderer, delta, camera, rw, rh);
 			renderer.extractCamera(partial);
 
-			double half = Math.tan(Math.toRadians(!front ? 35 : h > w * 3 / 2 ? 40 : 30)) / zoom / cropY; // tall call pictures need a wider view
+			// tall call pictures need a wider view; on its side the phone sees as much along its long edge as when it stands
+			double half = Math.tan(Math.toRadians(!front ? 35 : Math.max(w, h) > Math.min(w, h) * 3 / 2 ? 40 : 30)) * Math.min(1, h / (double) w) / zoom / cropY;
 			Matrix4f proj = new Matrix4f().perspective((float) (2 * Math.atan(half)), have, 0.05F, renderer.getDepthFar());
 			Matrix4f view = new Matrix4f().rotation(camera.rotation().conjugate(new Quaternionf()));
 			RenderSystem.setProjectionMatrix(projection.getBuffer(proj), ProjectionType.PERSPECTIVE);

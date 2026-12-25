@@ -2,7 +2,7 @@ package dev.resurgence.phone.client;
 
 import java.awt.Font;
 import java.awt.font.FontRenderContext;
-import java.util.HashMap;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -15,7 +15,8 @@ final class SmoothFont {
 	private final Font plain, any;
 	/** Points for one unit of the old pixel letters, so that capitals are as high as before. */
 	private final double scale, anyScale;
-	private final Map<Double, Font[]> sizes = new HashMap<>();
+	/** Also used by the thread that paints. */
+	private final Map<Double, Font[]> sizes = new java.util.concurrent.ConcurrentHashMap<>();
 	private final Map<String, Double> widths = new LinkedHashMap<>(256, 0.75F, true) {
 		@Override
 		protected boolean removeEldestEntry(Map.Entry<String, Double> eldest) {
@@ -48,12 +49,29 @@ final class SmoothFont {
 				}
 				SmoothFont f = new SmoothFont(found, any);
 				if (!(f.scale > 1 && f.scale < 30)) return;
+				f.warm();
 				ready = f;
 				PhoneUi.dirty();
 			} catch (Throwable e) {
 				dev.resurgence.phone.ResurgencePhone.LOG.warn("No smooth fonts here, using the game's letters", e);
 			}
 		});
+	}
+
+	/** The first letters and shapes take Java more than a second: not when the phone is in front of the eyes. */
+	private void warm() {
+		java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(480, 960, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		java.awt.Graphics2D g = img.createGraphics();
+		g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+		g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		g.setRenderingHint(java.awt.RenderingHints.KEY_FRACTIONALMETRICS, java.awt.RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+		for (double size : new double[] {1.7, 1.9, 2, 2.2, 2.6, 4, 14}) {
+			String s = "0123456789: ABCDEFGHILMNOPRSTUVZ abcdefghilmnopqrstuvz";
+			g.setFont(font(s, size));
+			g.drawString(s, 0, 200);
+			g.fill(new java.awt.geom.RoundRectangle2D.Double(10, 10, 100 * size, 40, 20, 20));
+		}
+		g.dispose();
 	}
 
 	Font font(String s, double size) {

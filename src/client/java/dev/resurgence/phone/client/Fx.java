@@ -136,9 +136,9 @@ final class Fx {
 		double t = System.currentTimeMillis() % 3_600_000 / 1000.0;
 		Random r = new Random(5);
 		for (int i = 0; i < flakes; i++) {
-			double size = 0.6 + r.nextDouble() * 1.3, speed = 9 + size * 11, x = r.nextDouble() * 170, start = r.nextDouble() * 330, wave = r.nextDouble() * 6;
-			double y = (start + t * speed) % 330 - 5;
-			ui.disc((x + Math.sin(t * 0.8 + wave) * 5 + 170) % 170 - 5, y, size, (int) (strength * (110 + size * 70)) << 24 | 0xFFFFFF);
+			double size = 0.6 + r.nextDouble() * 1.3, speed = 9 + size * 11, x = r.nextDouble() * (ui.full + 10), start = r.nextDouble() * (ui.h + 10), wave = r.nextDouble() * 6;
+			double y = (start + t * speed) % (ui.h + 10) - 5, wide = ui.full + 10;
+			ui.disc(ui.left + (x + Math.sin(t * 0.8 + wave) * 5 + wide) % wide - 5, y, size, (int) (strength * (110 + size * 70)) << 24 | 0xFFFFFF);
 		}
 	}
 
@@ -155,32 +155,32 @@ final class Fx {
 			case SNOW -> snow(ui, 90, fade);
 			case CONFETTI, PARTY -> {
 				for (int i = 0; i < 70; i++) {
-					double x = r.nextDouble() * 160, speed = 70 + r.nextDouble() * 70, delay = r.nextDouble() * (length / 1000.0 - 1.5), spin = r.nextDouble() * 9, y = (t - delay) * speed - 6;
+					double x = r.nextDouble() * ui.w, speed = 70 + r.nextDouble() * 70, delay = r.nextDouble() * (length / 1000.0 - 1.5), spin = r.nextDouble() * 9, y = (t - delay) * speed - 6;
 					int color = PAPER[r.nextInt(PAPER.length)];
 					double w = 1 + 2.6 * Math.abs(Math.sin(t * 5 + spin));
-					if (y > -6 && y < 325) ui.round(x + Math.sin(t * 2 + spin) * 6 - w / 2, y, w, 4.4, 0.6, color);
+					if (y > -6 && y < ui.h + 5) ui.round(x + Math.sin(t * 2 + spin) * 6 - w / 2, y, w, 4.4, 0.6, color);
 				}
 			}
 			case DIAMONDS -> {
 				BufferedImage gem = Pictures.texture("item/diamond");
 				for (int i = 0; i < 46; i++) {
-					double x = r.nextDouble() * 150, speed = 90 + r.nextDouble() * 90, delay = r.nextDouble() * (length / 1000.0 - 1.8), y = (t - delay) * speed - 16;
-					if (gem != null && y > -16 && y < 320) ui.picture(gem, x, y, 14, 14);
+					double x = r.nextDouble() * (ui.w - 10), speed = 90 + r.nextDouble() * 90, delay = r.nextDouble() * (length / 1000.0 - 1.8), y = (t - delay) * speed - 16;
+					if (gem != null && y > -16 && y < ui.h) ui.picture(gem, x, y, 14, 14);
 				}
 			}
 			case CRACK -> {
 				if (t < 1.5) { // the fuse
-					if ((int) (t * 6) % 2 == 1) ui.rect(0, 0, 160, 320, 0x70FFFFFF);
+					if ((int) (t * 6) % 2 == 1) ui.fill(0x70FFFFFF);
 					return;
 				}
 				if (t < 1.6) {
 					if (now - 1500 < 60) play(SoundEvents.GENERIC_EXPLODE.value(), 1.1F);
-					ui.rect(0, 0, 160, 320, 0xFFFFFFFF);
+					ui.fill(0xFFFFFFFF);
 					return;
 				}
 				int glass = (int) (230 * fade) << 24;
 				for (int i = 0; i < 17; i++) {
-					double a = i * Math.PI * 2 / 17 + r.nextDouble() * 0.25, x = 92, y = 150;
+					double a = i * Math.PI * 2 / 17 + r.nextDouble() * 0.25, x = ui.w / 2 + 12, y = ui.h / 2 - 10;
 					List<double[]> points = new ArrayList<>();
 					points.add(new double[] {x, y});
 					for (int k = 0; k < 9; k++) {
@@ -196,18 +196,19 @@ final class Fx {
 						ui.line(p[0], p[1], q[0], q[1], 0.6, glass | 0xFFFFFF);
 					}
 				}
-				ui.disc(92, 150, 5, glass | 0xF0F0F0);
-				ui.center(PhoneUi.tr("aw_man"), 80, 292, 3, (int) (255 * fade) << 24 | 0xFFFFFF);
+				ui.disc(ui.w / 2 + 12, ui.h / 2 - 10, 5, glass | 0xF0F0F0);
+				ui.center(PhoneUi.tr("aw_man"), ui.w / 2, ui.h - 28, 3, (int) (255 * fade) << 24 | 0xFFFFFF);
 			}
 			case EYES -> {
 				double dark = Math.min(1, t / 0.8) * fade;
-				ui.rect(0, 0, 160, 320, (int) (250 * dark) << 24);
+				ui.fill((int) (250 * dark) << 24);
+				double cx = ui.w / 2, cy = ui.h / 2 - 23;
 				if (t < 1.2) return;
 				boolean blink = t > 2.4 && t < 2.52;
 				int eye = (int) (255 * Math.min(1, (t - 1.2) / 0.5) * fade) << 24 | 0xFFFFFF;
 				if (!blink) for (int s = -1; s <= 1; s += 2) {
-					ui.round(80 + s * 24 - 13, 137, 26, 13, 2, eye & 0x30FFFFFF);
-					ui.rect(80 + s * 24 - 10, 139, 20, 9, eye);
+					ui.round(cx + s * 24 - 13, cy, 26, 13, 2, eye & 0x30FFFFFF);
+					ui.rect(cx + s * 24 - 10, cy + 2, 20, 9, eye);
 				}
 			}
 		}
@@ -223,6 +224,6 @@ final class Fx {
 		if (time < 17_500 || time > 18_500) return;
 		if (nextLook == 0 || now > nextLook + 700) nextLook = now + 6000 + new Random().nextInt(20_000);
 		if (now < nextLook) return;
-		for (int s = -1; s <= 1; s += 2) ui.rect(80 + s * 6 - 2.5, 236, 5, 2.4, 0xC0FFFFFF);
+		for (int s = -1; s <= 1; s += 2) ui.rect(80 + s * 6 - 2.5, PhoneUi.low(236), 5, 2.4, 0xC0FFFFFF);
 	}
 }

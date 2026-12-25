@@ -20,7 +20,8 @@ final class Icons {
 	private Icons() {}
 
 	private static final Map<String, String> SOURCE = new HashMap<>();
-	private static final Map<String, Area> READY = new HashMap<>();
+	/** Also used by the thread that paints. */
+	private static final Map<String, Area> READY = new java.util.concurrent.ConcurrentHashMap<>();
 
 	static Area get(String name) {
 		return READY.computeIfAbsent(name, n -> SOURCE.containsKey(n) ? build(SOURCE.get(n)) : new Area());
@@ -94,6 +95,7 @@ final class Icons {
 		add("mic", mic);
 		add("micoff", mic + slash);
 		add("speaker", "P 3 9.5 7 9.5 12 5.5 12 18.5 7 14.5 3 14.5; a 12 12 4 -50 100; a 12 12 8 -50 100");
+		add("speakeroff", "P 3 9.5 7 9.5 12 5.5 12 18.5 7 14.5 3 14.5; a 12 12 4 -50 100; a 12 12 8 -50 100" + slash);
 		add("flip", "a 12 12 8 25 130; a 12 12 8 205 130; P 21 4 21 9.6 15.6 9.6; P 3 20 3 14.4 8.4 14.4");
 		add("video", video);
 		add("videooff", video + slash);

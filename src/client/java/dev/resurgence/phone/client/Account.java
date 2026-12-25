@@ -54,7 +54,8 @@ final class Account {
 
 	private record Keys(String auth, byte[] seal) {}
 
-	private record Answer(int code, byte[] body) {}
+	/** Back: the administrator of the bridge put an older copy in its place. */
+	private record Answer(int code, byte[] body, boolean back) {}
 
 	private static final Gson GSON = new Gson();
 	private static final byte[] AAD = "resurgence phone vault 1".getBytes(StandardCharsets.US_ASCII);
@@ -138,10 +139,14 @@ final class Account {
 			Keys k = make(code);
 			boolean right = hash(k).equals(local.check);
 			// a code changed on another computer, or an account that is new here: the bridge decides
-			Answer a = right ? null : login(k);
+			// the code was forgotten, and the administrator of the bridge took it away
+			boolean free = !right && !local.check.isEmpty() && call("account", null, new byte[0], null).code == 410;
+			Answer a = right || free ? null : login(k);
 			game(() -> {
 				busy = false;
-				if (right) {
+				if (free) {
+					ask = Ask.CHOOSE;
+				} else if (right) {
 					if (changing) ask = Ask.CHOOSE;
 					else opened(k, null);
 				} else if (a.code == 200 && !changing) {
@@ -222,20 +227,25 @@ final class Account {
 	private static void opened(Keys k, byte[] safe) {
 		keys = k;
 		wrong = 0;
-		if (safe != null && safe.length > 28) {
-			try {
-				byte[] plain = Vault.open(k.seal, Arrays.copyOf(safe, 12), AAD, safe, 12, safe.length - 12);
-				restore(GSON.fromJson(new String(plain, StandardCharsets.UTF_8), Safe.class));
-			} catch (GeneralSecurityException | JsonParseException e) {
-				ResurgencePhone.LOG.warn("The copy of the account cannot be read", e);
-			}
+		if (safe != null) {
+			unseal(k, safe);
+			known = true;
 		}
-		if (safe != null) known = true;
 		remember(k);
 		open = true;
 		Friends.open();
 		PhoneUi.go(PhoneUi.App.HOME);
 		safeAt = 0;
+	}
+
+	private static void unseal(Keys k, byte[] safe) {
+		if (safe.length <= 28) return;
+		try {
+			byte[] plain = Vault.open(k.seal, Arrays.copyOf(safe, 12), AAD, safe, 12, safe.length - 12);
+			restore(GSON.fromJson(new String(plain, StandardCharsets.UTF_8), Safe.class));
+		} catch (GeneralSecurityException | JsonParseException e) {
+			ResurgencePhone.LOG.warn("The copy of the account cannot be read", e);
+		}
 	}
 
 	/** Identity and friends from another computer. Friends made here with another identity are asked again. */
@@ -302,7 +312,16 @@ final class Account {
 		Keys k = keys;
 		NET.execute(() -> {
 			if (!known) {
-				int code = login(k).code;
+				Answer a = login(k);
+				int code = a.code;
+				if (a.back) {
+					game(() -> {
+						unseal(k, a.body);
+						PhoneUi.toast(PhoneUi.tr("account.back"));
+					});
+					known = true;
+					return; // what is here now is sent next time, with what came back in it
+				}
 				if (code == 401) {
 					game(Account::changedElsewhere);
 					return;
@@ -310,7 +329,9 @@ final class Account {
 				if (code != 200 && code != 201) return;
 				known = true;
 			}
-			if (call("vault", k.auth, seal(k, safe), null).code == 200) game(() -> safeSent = safe);
+			int code = call("vault", k.auth, seal(k, safe), null).code;
+			if (code == 200) game(() -> safeSent = safe);
+			else if (code == 409 || code == 401 || code == 410) known = false; // changed by the administrator: asked again next time
 		});
 	}
 
@@ -399,14 +420,14 @@ final class Account {
 			if (body != null) b.POST(HttpRequest.BodyPublishers.ofByteArray(body));
 			HttpResponse<java.io.InputStream> r = http.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
 			try (java.io.InputStream in = r.body()) {
-				return new Answer(r.statusCode(), in.readNBytes(400_000));
+				return new Answer(r.statusCode(), in.readNBytes(400_000), r.headers().firstValue("X-Back").isPresent());
 			}
 		} catch (IOException | RuntimeException e) {
 			ResurgencePhone.LOG.debug("Account: bridge not reachable", e);
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 		}
-		return new Answer(0, new byte[0]);
+		return new Answer(0, new byte[0], false);
 	}
 
 	private static void game(Runnable r) {

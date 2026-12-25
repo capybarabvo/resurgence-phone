@@ -19,6 +19,8 @@ public final class PhoneClient implements ClientModInitializer {
 	static final KeyMapping LOWER = new KeyMapping("key.resurgence_phone.lower", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_DOWN, KEYS);
 	static final KeyMapping HIGHER = new KeyMapping("key.resurgence_phone.higher", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UP, KEYS);
 
+	static final KeyMapping TURN = new KeyMapping("key.resurgence_phone.turn", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_H, KEYS);
+
 	private static boolean started, reminded;
 
 	@Override
@@ -28,6 +30,7 @@ public final class PhoneClient implements ClientModInitializer {
 		KeyBindingHelper.registerKeyBinding(STOW);
 		KeyBindingHelper.registerKeyBinding(LOWER);
 		KeyBindingHelper.registerKeyBinding(HIGHER);
+		KeyBindingHelper.registerKeyBinding(TURN);
 		HudElementRegistry.addLast(ResurgencePhone.id("strip"), PhoneHud::render);
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
@@ -50,7 +53,7 @@ public final class PhoneClient implements ClientModInitializer {
 		});
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
 			Video.finish();
-			Tube.close();
+			Tube.stop();
 			Link.bye();
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(PhoneClient::tick);
@@ -122,6 +125,7 @@ public final class PhoneClient implements ClientModInitializer {
 		while (STOW.consumeClick()) stow();
 		while (LOWER.consumeClick()) PhoneView.lower(1);
 		while (HIGHER.consumeClick()) PhoneView.lower(-1);
+		while (TURN.consumeClick()) if (PhoneView.out()) PhoneUi.turn();
 		PhoneView.tick();
 		Friends.tick();
 		Games.tick();

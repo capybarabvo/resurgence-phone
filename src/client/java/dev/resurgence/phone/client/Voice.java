@@ -142,7 +142,7 @@ final class Voice {
 				java.util.Arrays.fill(sum, 0);
 				for (Map.Entry<UUID, Queue> e : INCOMING.entrySet()) {
 					byte[] next = e.getValue().next();
-					if (next == null || !CallClient.talking.contains(e.getKey())) continue;
+					if (next == null || !CallClient.talking.contains(e.getKey()) || CallClient.silenced.contains(e.getKey())) continue;
 					short[] one = decode(next);
 					for (int i = 0; i < FRAME; i++) sum[i] += one[i];
 					any = true;

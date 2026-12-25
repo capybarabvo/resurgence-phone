@@ -126,6 +126,11 @@ public final class PhoneScreen extends Screen {
 			return true;
 		}
 		boolean again = !down.add(event.key());
+		// where only numbers are typed, or nothing, the key turns the phone; in a text it is a letter
+		if (PhoneClient.TURN.matches(event) && (!PhoneUi.typing() || PhoneUi.app == PhoneUi.App.DIAL || PhoneUi.app == PhoneUi.App.CODE)) {
+			if (!again) PhoneUi.turn();
+			return true;
+		}
 		if (PhoneUi.key(event.key(), again)) return true;
 		if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
 			PhoneUi.enter();

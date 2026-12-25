@@ -33,6 +33,8 @@ public final class CallClient {
 		final UUID id;
 		final int slot;
 		boolean camera, muted;
+		/** Whom this one does not want to hear. */
+		final Set<UUID> deaf = new LinkedHashSet<>();
 
 		Party(UUID id, int slot) {
 			this.id = id;
@@ -80,6 +82,8 @@ public final class CallClient {
 	static final Map<UUID, Party> parties = new LinkedHashMap<>();
 	/** Whose voice we let in; also read by the network thread. */
 	static final Set<UUID> talking = ConcurrentHashMap.newKeySet();
+	/** Whom we do not want to hear in this call; also read by the thread of the speaker. */
+	static final Set<UUID> silenced = ConcurrentHashMap.newKeySet();
 	private static final Map<String, Ongoing> ONGOING = new HashMap<>();
 	static long started;
 	static int framesSent, framesShown;
@@ -138,6 +142,24 @@ public final class CallClient {
 		if (g != null) for (String id : g.members.keySet()) Friends.groupCall(UUID.fromString(id), group, call, event, flag);
 	}
 
+	static UUID me() {
+		return UUID.fromString(Friends.myId());
+	}
+
+	/** Only here the voice goes away; the others are told, so that everybody sees who hears whom. */
+	static void silence(UUID who) {
+		boolean on = !silenced.remove(who) && silenced.add(who);
+		act(SILENCE + who, on);
+		PhoneUi.toast(PhoneUi.tr(on ? "silence.on" : "silence.off", Store.nameOf(who)));
+	}
+
+	private static final String SILENCE = "silence:";
+
+	/** The names of those who do not hear this one, without us. */
+	static List<String> deafTo(UUID who) {
+		return parties.values().stream().filter(p -> p.deaf.contains(who)).map(p -> Store.nameOf(p.id)).toList();
+	}
+
 	private static void begin(State next, UUID who, Store.Group g, String id, boolean withVideo) {
 		if (Video.camera()) Video.stop();
 		sharing = false;
@@ -151,6 +173,7 @@ public final class CallClient {
 		muted = speaker = refused = false;
 		parties.clear();
 		talking.clear();
+		silenced.clear();
 		for (Moving m : FILMS) m.hide();
 		ringTicks = 0;
 		began = aloneSince = System.currentTimeMillis();
@@ -336,6 +359,16 @@ public final class CallClient {
 			p.camera = flag;
 			if (!flag) p.film().hide();
 		}
+		if (event.startsWith(SILENCE)) {
+			for (UUID id : List.copyOf(parties.keySet())) if (event.endsWith(id.toString())) hears(p, id, flag);
+			if (event.endsWith(Friends.myId())) hears(p, me(), flag);
+		}
+		PhoneUi.dirty();
+	}
+
+	private static void hears(Party p, UUID who, boolean not) {
+		if (not) p.deaf.add(who);
+		else p.deaf.remove(who);
 	}
 
 	/**
@@ -356,6 +389,7 @@ public final class CallClient {
 			}
 			case "dial", "join", "here", "on" -> { }
 			default -> {
+				if (event.startsWith(SILENCE) && here && id.equals(call)) set(from, event, flag);
 				return;
 			}
 		}
@@ -388,6 +422,7 @@ public final class CallClient {
 				if (event.equals("join") || event.equals("on") && !known) {
 					Friends.groupCall(from, g.id, call, "here", cameraSent);
 					if (muted) Friends.groupCall(from, g.id, call, "mute", true);
+					for (UUID quiet : silenced) Friends.groupCall(from, g.id, call, SILENCE + quiet, true);
 				}
 			}
 		} else if (dial && !active() && Minecraft.getInstance().player != null) {
@@ -530,7 +565,8 @@ public final class CallClient {
 		lastFrame = now;
 		int w = many > 2 || slow > 1 ? 240 : 360, limit = many > 2 ? MAX_FRAME : MAX_SCREEN;
 		encoding.incrementAndGet();
-		boolean asked = Mirror.read(w, w * 2, image -> WORKER.execute(() -> {
+		boolean wide = PhoneUi.MAIN.shownWide();
+		boolean asked = Mirror.read(wide ? w * 2 : w, wide ? w : w * 2, image -> WORKER.execute(() -> {
 			try {
 				byte[] data = Pictures.toJpeg(image, 0.7F);
 				for (float q = 0.5F; data.length > limit && q > 0.1F; q -= 0.15F) data = Pictures.toJpeg(image, q);

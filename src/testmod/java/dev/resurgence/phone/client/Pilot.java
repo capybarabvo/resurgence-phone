@@ -60,7 +60,7 @@ public class Pilot implements ClientModInitializer {
 	}
 
 	private static Store.Group group() {
-		return Store.book.groups.values().iterator().next();
+		return Store.book.groups.values().stream().reduce((a, b) -> b).orElseThrow(); // the newest
 	}
 
 	private static java.util.UUID byName(String name) {
@@ -102,6 +102,13 @@ public class Pilot implements ClientModInitializer {
 		if (down) PhoneUi.press();
 		else PhoneUi.release();
 		if (Minecraft.getInstance().player != null) PhoneUi.draw();
+	}
+
+	/** Where a point of the canvas is in the window, from -1 to 1. */
+	private static double[] window(double x, double y) {
+		double[] o = PhoneView.toScreen(0, 0), i = PhoneView.toScreen(1, 0), j = PhoneView.toScreen(0, 1);
+		double a = i[0] - o[0], b = j[0] - o[0], c = i[1] - o[1], d = j[1] - o[1], det = a * d - b * c;
+		return new double[] {((x - o[0]) * d - (y - o[1]) * b) / det, ((y - o[1]) * a - (x - o[0]) * c) / det};
 	}
 
 	private static int move(String v) {
@@ -152,8 +159,8 @@ public class Pilot implements ClientModInitializer {
 			// a real mouse event at the window position where that phone point is drawn
 			case "mouse" -> {
 				String[] v = arg.split(" ");
-				double[] o = PhoneView.toScreen(0, 0), e = PhoneView.toScreen(1, 1);
-				double nx = (Double.parseDouble(v[0]) - o[0]) / (e[0] - o[0]), ny = (Double.parseDouble(v[1]) - o[1]) / (e[1] - o[1]);
+				double[] n = window(Double.parseDouble(v[0]), Double.parseDouble(v[1]));
+				double nx = n[0], ny = n[1];
 				mc.screen.mouseClicked(new net.minecraft.client.input.MouseButtonEvent((nx + 1) / 2 * mc.screen.width, (1 - ny) / 2 * mc.screen.height,
 						new net.minecraft.client.input.MouseButtonInfo(0, 0)), false);
 				wait = 4;
@@ -161,9 +168,9 @@ public class Pilot implements ClientModInitializer {
 			// drag <button> <phone x> <phone y> <dx> <dy> : press, move in ten steps, release, through the game's own mouse handler
 			case "drag" -> {
 				String[] v = arg.split(" ");
-				double[] o = PhoneView.toScreen(0, 0), e = PhoneView.toScreen(1, 1);
+				double[] n = window(Double.parseDouble(v[1]), Double.parseDouble(v[2]));
 				double sw = mc.getWindow().getScreenWidth(), sh = mc.getWindow().getScreenHeight();
-				double px = ((Double.parseDouble(v[1]) - o[0]) / (e[0] - o[0]) + 1) / 2 * sw, py = (1 - (Double.parseDouble(v[2]) - o[1]) / (e[1] - o[1])) / 2 * sh;
+				double px = (n[0] + 1) / 2 * sw, py = (1 - n[1]) / 2 * sh;
 				double gx = mc.screen.width / sw, gy = mc.screen.height / sh, dx = Double.parseDouble(v[3]) / 10, dy = Double.parseDouble(v[4]) / 10;
 				var info = new net.minecraft.client.input.MouseButtonInfo(Integer.parseInt(v[0]), 0);
 				float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
@@ -218,6 +225,7 @@ public class Pilot implements ClientModInitializer {
 			case "stat" -> say(arg + " fps=" + mc.getFps() + " app=" + PhoneUi.app + " call=" + CallClient.state + " sent=" + CallClient.framesSent + " shown=" + CallClient.framesShown
 					+ " passes=" + Lens.passCount + " passMs=" + (Lens.passCount == 0 ? 0 : Lens.passNanos / Lens.passCount / 10000 / 100.0)
 					+ " uiDraws=" + PhoneUi.draws + " uiMs=" + (PhoneUi.draws == 0 ? 0 : PhoneUi.drawNanos / PhoneUi.draws / 10000 / 100.0)
+					+ " pictures=" + PhoneUi.MAIN.count + " paintMs=" + (PhoneUi.draws == 0 ? 0 : Ui.paintNanos / PhoneUi.draws / 10000 / 100.0) + " tube=" + Tube.pictures + " at=" + System.currentTimeMillis()
 					+ " photos=" + Store.album().size() + " players=" + (mc.getConnection() == null ? 0 : mc.getConnection().getOnlinePlayers().size())
 					+ " pos=" + (mc.player == null ? "-" : mc.player.blockPosition().toShortString()));
 			case "shaders" -> {
@@ -300,7 +308,7 @@ public class Pilot implements ClientModInitializer {
 					for (Store.Message m : g.messages) b.append("\n      " + (m.mine ? "me" : Store.nameOf(java.util.UUID.fromString(m.from))) + ": " + m.text + (m.photo.isEmpty() ? "" : "[photo]") + " status=" + m.status + (m.missing == null ? "" : " missing=" + m.missing.size()));
 				}
 				b.append("\n   call=" + CallClient.state + " " + CallClient.name + " with=");
-				CallClient.parties.values().forEach(p -> b.append(Store.nameOf(p.id) + (p.camera ? "+video " + p.film().w + "x" + p.film().h : "") + (p.muted ? "+muted" : "") + " "));
+				CallClient.parties.values().forEach(p -> b.append(Store.nameOf(p.id) + (p.camera ? "+video " + p.film().w + "x" + p.film().h : "") + (p.muted ? "+muted" : "") + (CallClient.silenced.contains(p.id) ? "+silenced" : "") + (p.deaf.isEmpty() ? "" : "+deafTo" + p.deaf.stream().map(q -> q.equals(CallClient.me()) ? "me" : Store.nameOf(q)).toList()) + " "));
 				b.append("sent=" + CallClient.framesSent + " shown=" + CallClient.framesShown + " voice=" + heard + " Hz=" + (heard == 0 ? 0 : crossings * 50 / heard));
 				say(b.toString());
 			}
@@ -318,6 +326,21 @@ public class Pilot implements ClientModInitializer {
 			case "gram" -> say("gram " + arg + " posts=" + Insta.feed.size() + " videos=" + Insta.feed.stream().filter(Insta.Post::video).count() + " stories=" + Insta.stories.size() + " out=" + Insta.state.out.size()
 					+ " activity=" + Insta.activity().size() + " film=" + Film.at + "/" + Film.total + " playing=" + Film.playing + " w=" + Film.PICTURE.w);
 			case "share" -> CallClient.toggleShare();
+			case "turn" -> PhoneUi.turn();
+			case "silence" -> CallClient.silence(byName(arg));
+			case "admin" -> {
+				if (Admin.mine()) Admin.open();
+			}
+			case "stories" -> {
+				String who = Insta.stories.keySet().iterator().next();
+				try {
+					var tell = InstaUi.class.getDeclaredMethod("tell", String.class);
+					tell.setAccessible(true);
+					tell.invoke(null, who);
+				} catch (ReflectiveOperationException e) {
+					say("ERROR " + e);
+				}
+			}
 			case "screenrec" -> {
 				if (arg.equals("on")) Video.start(true);
 				else Video.stop();
@@ -328,6 +351,8 @@ public class Pilot implements ClientModInitializer {
 				Store.settings.frame = Integer.parseInt(arg.split(" ")[1], 16);
 			}
 			case "use" -> mc.options.keyUse.setDown(arg.equals("on"));
+			case "most" -> Tube.most = Integer.parseInt(arg);
+			case "limit" -> mc.options.framerateLimit().set(Integer.parseInt(arg));
 			case "tube" -> say(arg + " tube=" + Tube.state + " wide=" + Tube.wide() + " covers=" + Tube.covers() + " size=" + Tube.PICTURE.w + "x" + Tube.PICTURE.h + " pictures=" + Tube.PICTURE.count + " typing=" + Tube.typing() + " at=" + System.currentTimeMillis());
 			case "low" -> PhoneView.lower(Integer.parseInt(arg));
 			case "publish" -> say("publish " + Insta.publish(Store.photo(Store.album().getFirst()), arg, false));
@@ -366,12 +391,14 @@ public class Pilot implements ClientModInitializer {
 			}
 			case "screen" -> {
 				PhoneUi.draw();
+				PhoneUi.draw(); // puts the first one on the glass
 				try {
-					var img = new java.awt.image.BufferedImage(480, 960, java.awt.image.BufferedImage.TYPE_INT_RGB);
+					var top = PhoneUi.ui.snapshot();
+					var img = new java.awt.image.BufferedImage(top.getWidth(), top.getHeight(), java.awt.image.BufferedImage.TYPE_INT_RGB);
 					var g = img.createGraphics();
 					g.setColor(new java.awt.Color(0x7A8CA0));
-					g.fillRect(0, 0, 480, 960);
-					g.drawImage(PhoneUi.ui.snapshot(), 0, 0, null);
+					g.fillRect(0, 0, 960, 960);
+					g.drawImage(top, 0, 0, null);
 					g.dispose();
 					javax.imageio.ImageIO.write(img, "png", new java.io.File(arg + ".png"));
 					say("screen " + arg);
@@ -415,9 +442,9 @@ public class Pilot implements ClientModInitializer {
 			// mouse button down at one point of the phone and up at another
 			case "pull" -> {
 				String[] v = arg.split(" ");
-				double[] o = PhoneView.toScreen(0, 0), e = PhoneView.toScreen(1, 1);
 				for (int i = 0; i < 2; i++) {
-					double nx = (Double.parseDouble(v[i * 2]) - o[0]) / (e[0] - o[0]), ny = (Double.parseDouble(v[i * 2 + 1]) - o[1]) / (e[1] - o[1]);
+					double[] n = window(Double.parseDouble(v[i * 2]), Double.parseDouble(v[i * 2 + 1]));
+					double nx = n[0], ny = n[1];
 					var b = new net.minecraft.client.input.MouseButtonEvent((nx + 1) / 2 * mc.screen.width, (1 - ny) / 2 * mc.screen.height, new net.minecraft.client.input.MouseButtonInfo(0, 0));
 					if (i == 0) mc.screen.mouseClicked(b, false);
 					else mc.screen.mouseReleased(b);

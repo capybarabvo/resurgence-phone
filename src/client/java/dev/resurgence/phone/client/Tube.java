@@ -6,13 +6,16 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.resurgence.phone.ResurgencePhone;
 import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferInt;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,6 +33,9 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.sounds.SoundSource;
+import org.lwjgl.stb.STBImage;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 
 /**
  * The YouTube channel inside the phone. The page runs in the Edge or Chrome that is already on the computer, without a
@@ -45,18 +51,21 @@ final class Tube {
 	static final String CHANNEL = "https://m.youtube.com/@batixven";
 	/** Size of the page in its own pixels, standing and on its side, and how many of them are in a unit of the phone. */
 	private static final int W = 360, H = 652, WIDE_W = 720, WIDE_H = 360;
-	static final double TOP = 16, HIGH = 290, UNIT = W / (double) Ui.W;
-	/** Pictures a second at most, and how long the browser stays open when nobody looks. */
-	private static final int GAP = 33, REST = 60_000;
+	static final double TOP = 16, HIGH = 290;
+	/** Shortest time between two pictures: 60 a second. And how long the browser stays open when nobody looks. */
+	private static final long GAP = 1_000_000_000L / 60, REST = 60_000;
 	private static final Gson GSON = new Gson();
 	/** Only the video, over the whole page: the browser refuses its own full screen here. */
 	private static final String ALONE = "body *{visibility:hidden!important;transform:none!important;contain:none!important;filter:none!important}body{background:#000!important}"
 			+ "video{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;z-index:2147483647!important;background:#000!important}";
-	/** Stops the videos when the game does not answer any more, sets the volume and tells what is on the page. */
+	/**
+	 * Stops the videos when the game does not answer any more, sets quality (1080 lines, with 60 pictures a second when the
+	 * video has them) and volume, and tells what is on the page.
+	 */
 	private static final String LOOK = """
 			(()=>{window.rpT=Date.now();if(!window.rpI)window.rpI=setInterval(()=>{if(Date.now()-window.rpT>15000)document.querySelectorAll('video').forEach(v=>v.pause())},3000);
 			const all=[...document.querySelectorAll('video')],v=all.find(v=>v.videoWidth&&!v.paused)||all.find(v=>v.videoWidth),a=document.activeElement;
-			if(v){if(v.rpS!==v.currentSrc){v.rpS=v.currentSrc;v.muted=false}v.volume=%s}
+			if(v){if(v.rpS!==v.currentSrc){v.rpS=v.currentSrc;v.muted=false;const p=v.closest('.html5-video-player');if(p&&p.setPlaybackQualityRange&&p.rpQ!==location.href){p.rpQ=location.href;p.setPlaybackQualityRange('hd1080','hd1080')}}v.volume=%s}
 			return JSON.stringify({w:v?v.videoWidth:0,h:v?v.videoHeight:0,plays:!!v&&!v.paused,url:location.href,types:!!a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.isContentEditable)})})()""";
 
 	private static final class Seen {
@@ -67,18 +76,29 @@ final class Tube {
 
 	static volatile State state = State.OFF;
 	private static volatile Seen seen = new Seen();
-	/** The player asked for the whole screen with the phone in front of the eyes. */
-	private static boolean full;
-	/** What the page was told, and what the last picture shows. */
-	private static boolean lying, shownWide, pressed;
-	private static long used, looked;
-	private static volatile long painted;
+	/** The player asked for the video alone, or put the phone upright while a wide video wanted it on its side. */
+	private static boolean full, upright;
+	/** What the page was told: if it lies, and if it shows only the video. */
+	private static boolean lying, alone;
+	/** Longest side of the pictures: as many points as the glass covers on the monitor, fewer in the hand. */
+	private static int size = 960;
+	static int most = 1280;
+	private static boolean shownWide, pressed;
+	/** Pictures that arrived, for the tests. */
+	static volatile int pictures;
+	private static long used, looked, shaped;
+	/** Only for the worker: when the last picture was taken, and what it was. */
+	private static long painted;
+	private static String before = "";
 	private static Browser browser;
 	private static final ScheduledExecutorService WORKER = Executors.newSingleThreadScheduledExecutor(r -> {
 		Thread t = new Thread(r, "Resurgence Phone video page");
 		t.setDaemon(true);
 		return t;
 	});
+
+	/** The last one that was closed. */
+	private static volatile Process leaving;
 
 	/** One running browser. */
 	private static final class Browser implements WebSocket.Listener {
@@ -140,7 +160,14 @@ final class Tube {
 			gone(this);
 		}
 
+		/** Asked first: a browser that is killed keeps its folder for minutes. */
 		void end() {
+			leaving = process;
+			call("Browser.close", Map.of());
+			process.onExit().orTimeout(2, TimeUnit.SECONDS).whenComplete((p, e) -> kill());
+		}
+
+		void kill() {
 			process.descendants().forEach(ProcessHandle::destroy);
 			process.destroy();
 			try {
@@ -153,32 +180,45 @@ final class Tube {
 
 	/** Another thread. The browser sends the next picture only after the answer to this one. */
 	private static void picture(Browser b, JsonObject p) {
-		try {
-			BufferedImage img = Pictures.fromJpeg(Base64.getDecoder().decode(p.get("data").getAsString()), 1024);
+		String data = p.get("data").getAsString();
+		// often nothing has changed: a video has fewer pictures than the browser makes
+		if (PICTURE.w == 0 || !data.equals(before)) try {
+			before = data;
+			BufferedImage img = decode(Base64.getDecoder().decode(data));
 			boolean wide = img.getWidth() > img.getHeight();
-			BufferedImage out = wide ? lay(img) : img;
+			pictures++;
 			Minecraft.getInstance().execute(() -> {
 				if (b != browser) return;
-				if (shownWide != wide) PhoneUi.dirty();
+				if (shownWide != wide || PICTURE.w == 0) PhoneUi.dirty();
 				shownWide = wide;
-				PICTURE.show(out);
+				PICTURE.show(img);
 			});
 		} catch (IOException | RuntimeException e) {
 			ResurgencePhone.LOG.debug("Picture of the page", e);
 		}
-		long wait = painted + GAP - System.currentTimeMillis();
-		painted = System.currentTimeMillis() + Math.max(0, wait);
-		WORKER.schedule(() -> b.call("Page.screencastFrameAck", Map.of("sessionId", p.get("sessionId").getAsInt())), Math.max(0, wait), TimeUnit.MILLISECONDS);
+		// half of them in the hand, none that nobody sees
+		long now = System.nanoTime(), gap = !PhoneView.visible() ? GAP * 30 : PhoneView.open() ? GAP : GAP * 2;
+		painted = Math.max(now, painted + gap);
+		WORKER.schedule(() -> b.call("Page.screencastFrameAck", Map.of("sessionId", p.get("sessionId").getAsInt())), painted - now, TimeUnit.NANOSECONDS);
 	}
 
-	/** Turned to the right, for the screen of a phone that is turned to the left. */
-	static BufferedImage lay(BufferedImage img) {
-		int w = img.getWidth(), h = img.getHeight();
-		int[] from = img.getRGB(0, 0, w, h, null, 0, w);
-		BufferedImage out = new BufferedImage(h, w, BufferedImage.TYPE_INT_RGB);
-		int[] to = ((DataBufferInt) out.getRaster().getDataBuffer()).getData();
-		for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) to[x * h + h - 1 - y] = from[y * w + x];
-		return out;
+
+	/** The decoder of the game: more than twice as fast as the one of Java, that is too slow for 60 of these a second. */
+	private static BufferedImage decode(byte[] jpeg) throws IOException {
+		ByteBuffer in = MemoryUtil.memAlloc(jpeg.length), out = null;
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			IntBuffer w = stack.mallocInt(1), h = stack.mallocInt(1), c = stack.mallocInt(1);
+			out = STBImage.stbi_load_from_memory(in.put(jpeg).flip(), w, h, c, 4);
+			if (out == null) throw new IOException("Broken picture: " + STBImage.stbi_failure_reason());
+			BufferedImage img = new BufferedImage(w.get(0), h.get(0), BufferedImage.TYPE_INT_RGB);
+			int[] px = Pictures.pixels(img);
+			out.order(ByteOrder.BIG_ENDIAN).asIntBuffer().get(px);
+			for (int i = 0; i < px.length; i++) px[i] >>>= 8; // RGBA to RGB
+			return img;
+		} finally {
+			if (out != null) STBImage.stbi_image_free(out);
+			MemoryUtil.memFree(in);
+		}
 	}
 
 	private static List<Path> places() {
@@ -213,7 +253,7 @@ final class Tube {
 			return;
 		}
 		state = State.STARTING;
-		full = lying = shownWide = false;
+		full = upright = lying = alone = shownWide = false;
 		seen = new Seen();
 		PICTURE.hide();
 		Path home = Store.root();
@@ -227,9 +267,11 @@ final class Tube {
 	}
 
 	private static void start(Path exe, Path home) {
+		WORKER.execute(() -> before = "");
 		Browser b = new Browser();
 		HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 		try {
+			if (leaving != null) leaving.waitFor(3, TimeUnit.SECONDS);
 			// two games on one computer: each needs a folder of its own
 			Path dir = null;
 			for (int i = 0; b.lock == null && i < 4; i++) {
@@ -243,9 +285,10 @@ final class Tube {
 			Path port = dir.resolve("DevToolsActivePort");
 			leftover(http, port);
 			Files.deleteIfExists(port);
+			// on a laptop the slow graphics card is already busy with the window of the game: there a video has half of its pictures
 			b.process = new ProcessBuilder(exe.toString(), "--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir.toAbsolutePath(), "--no-first-run",
 					"--no-default-browser-check", "--disable-extensions", "--disable-sync", "--autoplay-policy=no-user-gesture-required", "--hide-scrollbars",
-					"--window-size=1000,1000", "--force-device-scale-factor=1.3333", "about:blank")
+					"--window-size=1000,1000", "--force-device-scale-factor=1.7778", "--force_high_performance_gpu", "about:blank")
 					.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
 			long limit = System.currentTimeMillis() + 20_000;
 			while (!Files.exists(port) || Files.readAllLines(port).size() < 2) {
@@ -263,7 +306,7 @@ final class Tube {
 			b.call("Page.enable", Map.of());
 			b.call("Browser.setDownloadBehavior", Map.of("behavior", "deny"));
 			b.call("Emulation.setUserAgentOverride", Map.of("userAgent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + version + ".0.0.0 Mobile Safari/537.36"));
-			shape(b, false);
+			shape(b, false, false);
 			b.call("Page.navigate", Map.of("url", CHANNEL)).get(20, TimeUnit.SECONDS);
 			Minecraft.getInstance().execute(() -> {
 				browser = b;
@@ -295,13 +338,13 @@ final class Tube {
 		}
 	}
 
-	/** The page as on a phone that stands, or on its side with nothing but the video. */
-	private static void shape(Browser b, boolean wide) {
+	/** The page as on a phone that stands or lies, and if there is nothing but the video. */
+	private static void shape(Browser b, boolean wide, boolean only) {
 		b.call("Page.stopScreencast", Map.of());
-		b.js("(()=>{let s=document.getElementById('rp');if(s)s.remove();" + (wide ? "s=document.createElement('style');s.id='rp';s.textContent=" + GSON.toJson(ALONE) + ";document.documentElement.appendChild(s)" : "") + "})()");
-		b.call("Emulation.setDeviceMetricsOverride", Map.of("width", wide ? WIDE_W : W, "height", wide ? WIDE_H : H, "deviceScaleFactor", 0, "mobile", true,
+		b.js("(()=>{let s=document.getElementById('rp');if(s)s.remove();" + (only ? "s=document.createElement('style');s.id='rp';s.textContent=" + GSON.toJson(ALONE) + ";document.documentElement.appendChild(s)" : "") + "})()");
+		b.call("Emulation.setDeviceMetricsOverride", Map.of("width", wide ? WIDE_W : W, "height", wide ? WIDE_H : only ? WIDE_W : H, "deviceScaleFactor", 0, "mobile", true,
 				"screenOrientation", Map.of("type", wide ? "landscapePrimary" : "portraitPrimary", "angle", wide ? 90 : 0)));
-		b.call("Page.startScreencast", Map.of("format", "jpeg", "quality", 70, "maxWidth", 960, "maxHeight", 960));
+		b.call("Page.startScreencast", Map.of("format", "jpeg", "quality", 60, "maxWidth", size, "maxHeight", size));
 	}
 
 	private static void gone(Browser b) {
@@ -315,7 +358,13 @@ final class Tube {
 	/** True while a wide video wants the phone on its side: always in the hand, with the button when it is raised. */
 	static boolean wide() {
 		Seen s = seen;
-		return state == State.ON && s.w > s.h && (PhoneView.open() ? full : s.plays);
+		return state == State.ON && !upright && s.w > s.h && (PhoneView.open() ? full : s.plays);
+	}
+
+	/** The key that turns the phone was pressed while it lay: it stays upright until the next video. */
+	static void stand() {
+		full = false;
+		upright = true;
 	}
 
 	/** Every frame of the game while the browser is there. */
@@ -328,11 +377,18 @@ final class Tube {
 			close();
 			return;
 		}
-		if (seen.w <= seen.h) full = false;
-		boolean wide = PhoneUi.wide();
-		if (wide != lying) {
+		if (seen.w == 0) full = false;
+		if (!seen.plays) upright = false;
+		// in the hand there are no buttons to press: a video that plays is seen alone
+		boolean wide = PhoneUi.wide(), only = seen.w > 0 && (PhoneView.open() ? full : seen.plays && (wide || seen.w < seen.h));
+		int fine = PhoneView.open() && Minecraft.getInstance().getWindow().getHeight() > 800 ? most : 960;
+		// a page that was still loading when the phone turned sends nothing: it is asked again
+		if (wide != lying || only != alone || fine != size || (PICTURE.w == 0 || shownWide != wide) && now - shaped > 1500) {
+			shaped = now;
+			size = fine;
 			lying = wide;
-			shape(browser, wide);
+			alone = only;
+			shape(browser, wide, only);
 		}
 		if (now - looked > 600) {
 			looked = now;
@@ -350,25 +406,29 @@ final class Tube {
 
 	/** The app on the screen of the phone. */
 	static void draw(Ui ui) {
+		ui.fill(0xFF0F0F0F);
 		if (state != State.ON || PICTURE.w == 0) {
-			ui.rect(0, 0, 160, 320, 0xFF0F0F0F);
+			double y = ui.lie ? 34 : 110, mid = ui.w / 2;
 			BufferedImage face = Pictures.own("app/batixven");
-			if (face != null) ui.app("batixven", face, 60, 110, 40, 10);
-			ui.center(PhoneUi.tr(state == State.FAILED ? "tube.failed" : "tube.opening"), 80, 164, 2.2, 0xFFFFFFFF);
-			if (state == State.FAILED && PhoneUi.button(PhoneUi.tr("tube.outside"), 80, 190, 116, PhoneUi.accent())) outside();
+			if (face != null) ui.app("batixven", face, mid - 20, y, 40, 10);
+			ui.center(PhoneUi.tr(state == State.FAILED ? "tube.failed" : "tube.opening"), mid, y + 54, 2.2, 0xFFFFFFFF);
+			if (state == State.FAILED && PhoneUi.button(PhoneUi.tr("tube.outside"), mid, y + 80, 116, PhoneUi.accent())) outside();
 			return;
 		}
-		if (shownWide) ui.quad(PICTURE.id, 0, 0, 160, 320, 0, 0, 1, 1);
-		else {
-			ui.rect(0, 0, 160, 320, 0xFF0F0F0F);
-			ui.quad(PICTURE.id, 0, TOP, 160, HIGH, 0, 0, 1, 1);
-		}
-		boolean button = seen.w > seen.h && PhoneView.open() && (!shownWide || ui.hover(110, 230, 50, 90));
-		if (button && ui.roundButton("wide", shownWide ? 146 : 144, shownWide ? 304 : 290, 9, 0xB0202020, 0xFFFFFFFF)) {
+		// the page has the shape of the glass when the phone lies, and of the room between the two bars when it stands
+		if (ui.lie) box = new double[] {ui.left, 0, ui.full, ui.h};
+		else box = alone ? new double[] {0, 0, 160, 320} : new double[] {0, TOP, 160, HIGH};
+		if (shownWide != ui.lie) box = Ui.whole(PICTURE.w, PICTURE.h, box[0], box[1], box[2], box[3]); // the page has not turned yet
+		ui.quad(PICTURE.id, box[0], box[1], box[2], box[3], 0, 0, 1, 1);
+		double bx = ui.lie ? ui.w - 8 : 144, by = ui.lie ? ui.h - 14 : 290;
+		boolean button = seen.w > 0 && PhoneView.open() && (!alone || ui.hover(bx - 40, by - 50, 80, 80));
+		if (button && ui.roundButton("wide", bx, by, 9, 0xB0202020, 0xFFFFFFFF)) {
 			full = !full;
+			upright = false;
+			PhoneUi.dirty();
 			return;
 		}
-		boolean in = shownWide || ui.mouseY >= TOP && ui.mouseY < TOP + HIGH;
+		boolean in = ui.hover(box[0], box[1], box[2], box[3]);
 		if (ui.click && in) {
 			mouse(ui, "mousePressed");
 			pressed = true;
@@ -379,17 +439,20 @@ final class Tube {
 			pressed = false;
 			looked = System.currentTimeMillis() - 400; // see soon what the click did
 		}
-		if (ui.wheel != 0 && !shownWide) {
+		if (ui.wheel != 0 && !alone) {
 			browser.call("Input.dispatchMouseEvent", Map.of("type", "mouseWheel", "x", x(ui), "y", y(ui), "deltaX", 0, "deltaY", -110 * ui.wheel));
 		}
 	}
 
+	/** Where the page is on the screen. */
+	private static double[] box = {0, TOP, 160, HIGH};
+
 	private static double x(Ui ui) {
-		return shownWide ? ui.mouseY / Ui.H * WIDE_W : ui.mouseX * UNIT;
+		return (ui.mouseX - box[0]) / box[2] * (lying ? WIDE_W : W);
 	}
 
 	private static double y(Ui ui) {
-		return shownWide ? (1 - ui.mouseX / Ui.W) * WIDE_H : (ui.mouseY - TOP) * UNIT;
+		return (ui.mouseY - box[1]) / box[3] * (lying ? WIDE_H : alone ? WIDE_W : H);
 	}
 
 	private static void mouse(Ui ui, String type) {
@@ -398,7 +461,7 @@ final class Tube {
 
 	/** True when the pictures of the page fill the whole screen. */
 	static boolean covers() {
-		return state == State.ON && shownWide;
+		return state == State.ON && PICTURE.w > 0 && (alone || PhoneView.lying());
 	}
 
 	static boolean typing() {
@@ -436,12 +499,25 @@ final class Tube {
 		if (browser != null) browser.js("document.querySelectorAll('video').forEach(v=>v.pause())");
 	}
 
+	/** The game ends: nothing may stay behind. */
+	static void stop() {
+		Browser b = browser;
+		close();
+		if (b == null) return;
+		try {
+			b.process.waitFor(2, TimeUnit.SECONDS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		b.kill();
+	}
+
 	static void close() {
 		Browser b = browser;
 		browser = null;
 		if (state == State.ON) state = State.OFF;
 		seen = new Seen();
-		full = lying = shownWide = pressed = false;
+		full = upright = lying = alone = shownWide = pressed = false;
 		PICTURE.hide();
 		if (b != null) b.end();
 	}

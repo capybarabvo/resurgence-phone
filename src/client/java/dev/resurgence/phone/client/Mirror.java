@@ -28,7 +28,7 @@ final class Mirror {
 
 	/** Another number means that the screen shows something else. */
 	static long stamp() {
-		long s = PhoneUi.draws * 31;
+		long s = PhoneUi.MAIN.count * 31;
 		for (Ui.Quad q : PhoneUi.MAIN.quads) {
 			Moving m = Moving.of(q.texture());
 			s += m != null ? m.count : q.texture().equals(Lens.TEXTURE) ? Lens.passCount : 0;
@@ -38,7 +38,8 @@ final class Mirror {
 
 	/** The picture comes on another thread. False when it cannot now. */
 	static boolean read(int w, int h, Consumer<BufferedImage> result) {
-		if (PhoneUi.draws == 0) return false;
+		if (PhoneUi.MAIN.texture() == null) return false;
+		boolean wide = PhoneUi.MAIN.shownWide();
 		BufferedImage now = PhoneUi.MAIN.snapshot(), top = new BufferedImage(now.getWidth(), now.getHeight(), BufferedImage.TYPE_INT_ARGB);
 		int[] from = ((DataBufferInt) now.getRaster().getDataBuffer()).getData();
 		System.arraycopy(from, 0, ((DataBufferInt) top.getRaster().getDataBuffer()).getData(), 0, from.length);
@@ -56,25 +57,27 @@ final class Mirror {
 			}
 		}
 		if (SKINS.size() > 60) SKINS.clear();
-		if (lens) return Lens.read(1, img -> result.accept(put(pieces, img, top, w, h)));
-		WORKER.execute(() -> result.accept(put(pieces, null, top, w, h)));
+		if (lens) return Lens.read(1, img -> result.accept(put(pieces, img, top, w, h, wide)));
+		WORKER.execute(() -> result.accept(put(pieces, null, top, w, h, wide)));
 		return true;
 	}
 
-	private static BufferedImage put(List<Piece> pieces, BufferedImage lens, BufferedImage top, int w, int h) {
+	/** A phone that was turned in the meantime is seen whole, with black around it. */
+	private static BufferedImage put(List<Piece> pieces, BufferedImage lens, BufferedImage top, int w, int h, boolean wide) {
 		BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
 		Graphics2D g = out.createGraphics();
-		double kx = w / (double) Ui.W, ky = h / (double) Ui.H;
+		double cw = wide ? Ui.H : Ui.W, ch = wide ? Ui.W : Ui.H, k = Math.min(w / cw, h / ch), ox = (w - cw * k) / 2, oy = (h - ch * k) / 2;
+		g.translate(ox, oy);
 		for (Piece p : pieces) {
 			BufferedImage img = p.picture == null ? lens : p.picture;
 			Ui.Quad q = p.at;
 			int iw = img.getWidth(), ih = img.getHeight();
 			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, iw <= 64 ? RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR : RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-			g.drawImage(img, (int) Math.round(q.x() * kx), (int) Math.round(q.y() * ky), (int) Math.round((q.x() + q.w()) * kx), (int) Math.round((q.y() + q.h()) * ky),
+			g.drawImage(img, (int) Math.round(q.x() * k), (int) Math.round(q.y() * k), (int) Math.round((q.x() + q.w()) * k), (int) Math.round((q.y() + q.h()) * k),
 					Math.round(q.u0() * iw), Math.round(q.v0() * ih), Math.round(q.u1() * iw), Math.round(q.v1() * ih), null);
 		}
 		g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-		g.drawImage(top, 0, 0, w, h, null);
+		g.drawImage(top, 0, 0, (int) Math.round(cw * k), (int) Math.round(ch * k), null);
 		g.dispose();
 		return out;
 	}

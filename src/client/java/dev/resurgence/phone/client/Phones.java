@@ -55,13 +55,13 @@ final class Phones {
 	/** The front camera, drawn over everything. */
 	static void cut(Ui ui) {
 		switch (now().cut) {
-			case HOLE -> ui.disc(80, 8, 3.1, 0xFF000000);
-			case DOT -> ui.disc(80, 7.6, 2.3, 0xFF000000);
-			case ISLAND -> ui.round(68, 4, 24, 8, 4, 0xFF000000);
+			case HOLE -> ui.top(76.9, 4.9, 6.2, 6.2, 3.1, 0xFF000000);
+			case DOT -> ui.top(77.7, 5.3, 4.6, 4.6, 2.3, 0xFF000000);
+			case ISLAND -> ui.top(68, 4, 24, 8, 4, 0xFF000000);
 			case NOTCH -> {
-				ui.rect(56, 0, 48, 5, 0xFF080809);
-				ui.round(56, -4, 48, 14, 5, 0xFF080809);
-				ui.disc(94, 5, 1.6, 0xFF1B2333);
+				ui.top(56, 0, 48, 5, 0, 0xFF080809);
+				ui.top(56, -4, 48, 14, 5, 0xFF080809);
+				ui.top(92.4, 3.4, 3.2, 3.2, 1.6, 0xFF1B2333);
 			}
 		}
 	}

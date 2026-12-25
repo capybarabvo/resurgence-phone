@@ -88,21 +88,31 @@ final class GamesUi {
 		}
 	}
 
+	/** On a phone that lies the field is at the left, title, numbers and buttons are at the right. */
+	private static void field(double y0, double y1) {
+		ui.fit(y0, y1, 0, 17);
+	}
+
+	/** What stands at this height beside the field. */
+	private static void beside(double y, double to) {
+		ui.shift(160, to - y);
+	}
+
 	// ---- list of games ----
 
 	static void hub() {
 		title(tr("app.games"), true);
-		if (ui.roundButton("trophy", 144, 30, 9, GOLD, WHITE)) {
+		if (ui.roundButton("trophy", ui.w - 16, 30, 9, GOLD, WHITE)) {
 			ranks(Games.isDuel(game) ? "block" : game, App.GAMES);
 			return;
 		}
 		List<Games.Match> all = Games.state.matches.stream().sorted((a, b) -> order(a) != order(b) ? order(a) - order(b) : Long.compare(b.time, a.time)).toList();
-		double tiles = (Games.ALL.length + 3) / 4 * 43 + 9;
-		double y = list(43, 298, tiles + (all.isEmpty() ? 40 : 14 + all.size() * 31));
-		double[] x = {25, 61.7, 98.3, 135};
+		int cols = ui.lie ? 8 : 4;
+		double tiles = (Games.ALL.length + cols - 1) / cols * 43 + 9;
+		double y = list(43, 298, tiles + (all.isEmpty() ? 40 : 14 + lines(all.size()) * 31));
 		for (int i = 0; i < Games.ALL.length; i++) {
 			String g = Games.ALL[i];
-			double cx = x[i % 4], cy = y + 19 + i / 4 * 43;
+			double cx = ui.w / 2 + (i % cols - (cols - 1) / 2.0) * 36.67, cy = y + 19 + i / cols * 43;
 			double r = ui.hover(cx - 17, cy - 15, 34, 39) ? 14.5 : 13.5;
 			ui.app(cx - r, cy - r, r * 2, r * 2, r * 0.5, color(g));
 			ui.icon(g, cx, cy, r * 0.42, WHITE);
@@ -117,9 +127,9 @@ final class GamesUi {
 		ui.text(tr("matches"), 12, y, 2.4, INK);
 		y += 12;
 		if (all.isEmpty()) ui.text(tr("no_matches"), 12, y + 4, 2, DIM);
-		for (Games.Match m : all) {
-			if (y > 12 && y < 298 && row(m, y, App.GAMES)) return;
-			y += 31;
+		for (int i = 0; i < all.size(); i++) {
+			double at = PhoneUi.cell(i, y, 31);
+			if (at > 12 && at < 298 && row(all.get(i), at, App.GAMES)) return;
 		}
 	}
 
@@ -161,7 +171,9 @@ final class GamesUi {
 		boolean chess = game.equals("chess");
 		List<Games.Match> open = Games.state.matches.stream().filter(m -> m.game.equals(game) && m.stage != Games.Stage.OVER).sorted((a, b) -> order(a) - order(b)).toList();
 		List<UUID> friends = friends();
-		double y = list(43, 298, 60 + (open.isEmpty() ? 0 : 14 + open.size() * 31) + 16 + (chess ? 24 + 46 : 0) + Math.max(1, friends.size()) * 30);
+		// two columns on a phone that lies: the matches with the computer and the open ones, then the friends
+		double here = 60 + (open.isEmpty() ? 0 : 14 + open.size() * 31) + (chess ? 46 : 0), there = 16 + (chess ? 24 : 0) + Math.max(1, friends.size()) * 30;
+		double y0 = list(43, 298, ui.lie ? Math.max(here, there) : here + there), y = y0;
 		ui.round(7, y + 2, 146, 48, 10, PANEL);
 		ui.icon("phone", 19, y + 14, 3.6, accent());
 		ui.text(tr("vs_phone"), 29, y + 11.4, 2.4, INK);
@@ -191,6 +203,10 @@ final class GamesUi {
 				y += 31;
 			}
 			y += 2;
+		}
+		if (ui.lie) {
+			ui.shift(160, 0);
+			y = y0 + 4;
 		}
 		ui.text(tr("challenge_friend"), 12, y, 2.4, INK);
 		y += 12;
@@ -291,6 +307,7 @@ final class GamesUi {
 			go(App.GAMES);
 			return;
 		}
+		ui.shift(160, 0);
 		title(Games.name(m.game), true);
 		if (m.minutes > 0) ui.right(Games.speed(m.minutes, m.add), 130, 27.4, 2.2, DIM);
 		if (m.stage == Games.Stage.ACTIVE && ui.roundButton("flag", 144, 30, 9, leaveAsked ? RED : FIELD, leaveAsked ? WHITE : INK)) {
@@ -305,12 +322,15 @@ final class GamesUi {
 		Games.think(m);
 		boolean turn = Games.myTurn(m), chess = m.game.equals("chess");
 		player(m, false, 45, m.stage == Games.Stage.ACTIVE && !turn);
+		field(chess ? 65 : 66, chess ? 217 : 214);
 		switch (m.game) {
 			case "chess" -> chess(m, turn);
 			case "four" -> four(m, turn);
 			default -> ttt(m, turn);
 		}
+		beside(chess ? 220 : 224, 68);
 		player(m, true, chess ? 220 : 224, turn);
+		beside(242, chess ? 95 : 100);
 		int state = Games.outcome(m);
 		if (promoting < 0) {
 			ui.center(line(m), 80, chess ? 242 : 249, 2.8, m.stage == Games.Stage.OVER ? state > 0 ? GREEN : state < 0 ? RED : INK : turn ? accent() : DIM);
@@ -550,6 +570,7 @@ final class GamesUi {
 		}
 		if (dragged && picked >= 0) piece(board[picked], ui.mouseX, ui.mouseY, size * 1.25);
 		if (promoting >= 0) {
+			beside(242, 95);
 			ui.round(22, 242, 116, 30, 8, PANEL);
 			for (int i = 0; i < 4; i++) {
 				int kind = new int[] {Chess.QUEEN, Chess.KNIGHT, Chess.ROOK, Chess.BISHOP}[i];
@@ -663,24 +684,25 @@ final class GamesUi {
 
 	static void rank() {
 		title(tr("ranking"), true);
+		boolean lie = ui.lie;
 		for (int i = 0; i < Games.SOLO.length; i++) {
 			String g = Games.SOLO[i];
-			double cx = 80 + (i - (Games.SOLO.length - 1) / 2.0) * 19;
+			double cx = lie ? 80 + (i % 4 - 1.5) * 30 : 80 + (i - (Games.SOLO.length - 1) / 2.0) * 19, cy = lie ? 60 + i / 4 * 27 : 57;
 			boolean on = g.equals(game);
-			ui.app(cx - 8.5, 48.5, 17, 17, 5.4, on ? color(g) : FIELD);
-			ui.icon(g, cx, 57, 3.6, on ? WHITE : DIM);
-			if (ui.clicked(cx - 9.5, 45, 19, 26)) {
+			ui.app(cx - 8.5, cy - 8.5, 17, 17, 5.4, on ? color(g) : FIELD);
+			ui.icon(g, cx, cy, 3.6, on ? WHITE : DIM);
+			if (ui.clicked(cx - 9.5, cy - 12, 19, 26)) {
 				game = g;
 				scroll = 0;
 			}
 		}
-		ui.center(Games.name(game), 80, 77, 2.8, INK);
+		ui.center(Games.name(game), 80, lie ? 108 : 77, 2.8, INK);
+		ui.center(tr("rank_note"), 80, lie ? 126 : 290, 1.9, DIM);
 		List<Games.Place> all = Games.ranking(game);
-		double y = list(92, 284, all.size() * 27);
-		places(all, y, 92, 284, all.size());
-		ui.unclip();
-		if (all.isEmpty()) empty("no_scores");
-		ui.center(tr("rank_note"), 80, 290, 1.9, DIM);
+		ui.shift(160, 0);
+		double top = lie ? 26 : 92, y = list(top, lie ? 298 : 284, all.size() * 27);
+		places(all, y, top, 284, all.size());
+		if (all.isEmpty()) ui.center(tr("no_scores"), 80, lie ? 85 : 150, 2, DIM);
 	}
 
 	private static void places(List<Games.Place> all, double y, double top, double bottom, int max) {
@@ -973,6 +995,9 @@ final class GamesUi {
 	}
 
 	static void game() {
+		// these two fill the glass, and the title lies over them
+		boolean over = ui.lie && playing && (game.equals("flap") || game.equals("run"));
+		ui.shift(over ? 0 : 160, 0);
 		title(Games.name(game), true);
 		if (!playing) {
 			menu();
@@ -988,6 +1013,12 @@ final class GamesUi {
 			case "run" -> running();
 			default -> reaction();
 		}
+		if (over) {
+			ui.base();
+			ui.round(5, 19, ui.width(Games.name(game), 4) + 25, 22, 8, PANEL);
+			title(Games.name(game), true);
+		}
+		ui.shift(over ? 80 : 0, -60);
 		if (over()) {
 			result(score());
 		} else if (paused && moving()) {
@@ -999,6 +1030,7 @@ final class GamesUi {
 	}
 
 	private static void menu() {
+		field(48, 167);
 		ui.app(56, 50, 48, 48, 14, color(game));
 		ui.icon(game, 80, 74, 10.5, WHITE);
 		int best = Games.best(game);
@@ -1018,6 +1050,7 @@ final class GamesUi {
 			return;
 		}
 		List<Games.Place> all = Games.ranking(game);
+		beside(174, 44);
 		ui.text(tr("friends_ranking"), 12, 174, 2.4, INK);
 		ui.right(tr("see_all"), 148, 174.4, 2, accent());
 		if (ui.clicked(100, 169, 56, 14)) {
@@ -1025,11 +1058,13 @@ final class GamesUi {
 			return;
 		}
 		if (all.isEmpty()) ui.text(tr("no_scores"), 12, 190, 2, DIM);
-		places(all, 186, 180, 300, 4);
+		places(all, 186, 180, 300, ui.lie ? 3 : 4);
 	}
 
 	private static void result(int score) {
-		ui.rect(0, 43, 160, 260, 0x90000000);
+		if (ui.lie) ui.fill(0x90000000);
+		else ui.rect(0, 43, 160, 260, 0x90000000);
+		ui.shift(80, -61);
 		ui.round(18, 104, 124, 106, 14, PANEL);
 		ui.center(tr(record ? "new_record" : "game_over"), 80, 114, 3, record ? GOLD : INK);
 		ui.center(points(game, score), 80, 129, 7, INK);
@@ -1056,6 +1091,7 @@ final class GamesUi {
 		ui.center("" + blocks.score, 80, 48, 5, INK);
 		ui.right(tr("record_short", Math.max(Games.best("block"), blocks.score)), 151, 51, 2, DIM);
 		if (blocks.combo > 1) ui.text(tr("combo", blocks.combo), 9, 51, 2.2, GOLD);
+		field(62, 214);
 		Solo.Blocks.Piece held = picked >= 0 ? blocks.tray[picked] : null;
 		int cx = 0, cy = 0;
 		boolean fits = false;
@@ -1092,6 +1128,7 @@ final class GamesUi {
 		long glow = System.currentTimeMillis() - clearedAt;
 		if (glow < 480) ui.center(blocks.cleared ? tr("block.clear") : "+" + blocks.lastLines, 80, 130 - glow / 30.0, blocks.cleared ? 5 : 9, (int) (255 * (1 - glow / 480.0)) << 24 | GOLD & 0xFFFFFF);
 
+		beside(222, 76);
 		for (int i = 0; i < 3; i++) {
 			Solo.Blocks.Piece p = blocks.tray[i];
 			double sx = 6 + i * 50;
@@ -1102,6 +1139,7 @@ final class GamesUi {
 			}
 			if (ui.clicked(sx, 222, 48, 62)) picked = p == null || i == picked ? -1 : i;
 		}
+		field(62, 214);
 		if (held != null && !fits && picked >= 0) {
 			for (int[] c : held.cells()) cell(ui.mouseX + (c[0] - held.w() / 2.0) * size, ui.mouseY + (c[1] - held.h() / 2.0) * size, size, TILES[held.color()]);
 		}
@@ -1114,6 +1152,7 @@ final class GamesUi {
 		ui.icon("snake", 17, 54, 3.4, GREEN);
 		ui.text("" + snake.score, 25, 50.6, 3.4, INK);
 		ui.right(tr("record_short", Math.max(Games.best("snake"), snake.score)), 151, 52, 2, DIM);
+		field(62, 224);
 		ui.round(x0 - 3, y0 - 3, Solo.Snake.W * size + 6, Solo.Snake.H * size + 6, 6, 0xFF4E8F3E);
 		for (int y = 0; y < Solo.Snake.H; y++) for (int x = 0; x < Solo.Snake.W; x++) ui.rect(x0 + x * size, y0 + y * size, size, size, (x + y) % 2 == 0 ? 0xFFA9D751 : 0xFFA0CF48);
 		if (snake.food != null) {
@@ -1136,6 +1175,7 @@ final class GamesUi {
 			ui.disc(ex + snake.dx * 0.5, ey + snake.dy * 0.5, 0.8, 0xFF16171A);
 		}
 		if (over()) return;
+		beside(238, 88);
 		if (pad("up", 80, 238)) snake.turn(0, -1);
 		if (pad("back", 52, 261)) snake.turn(-1, 0);
 		if (pad("right", 108, 261)) snake.turn(1, 0);
@@ -1151,6 +1191,7 @@ final class GamesUi {
 
 	private static void tetro() {
 		double size = 10.4, x0 = 7, y0 = 48;
+		field(45, 259);
 		ui.round(x0 - 2, y0 - 2, size * 10 + 4, size * 20 + 4, 4, PANEL);
 		for (int y = 0; y < 20; y++) {
 			for (int x = 0; x < 10; x++) {
@@ -1168,16 +1209,20 @@ final class GamesUi {
 			}
 		}
 		double cx = 135.5;
+		ui.shift(52, 0);
 		ui.round(116, 46, 39, 84, 7, PANEL);
 		ui.center(tr("next"), cx, 51, 1.9, DIM);
 		for (int i = 0; i < 3; i++) small(tetro.next(i), cx, 71 + i * 22, i == 0 ? 7 : 5.6);
+		ui.shift(97, -88);
 		ui.round(116, 134, 39, 34, 7, PANEL);
 		ui.center(tr("held"), cx, 139, 1.9, DIM);
 		if (tetro.held >= 0) small(tetro.held, cx, 156, 6);
 		if (ui.clicked(116, 134, 39, 34) && !paused) hold();
+		ui.shift(145, -128);
 		figure("score", "" + tetro.score, cx, 176);
 		figure("level", "" + tetro.level(), cx, 200);
 		figure("rows", "" + tetro.lines, cx, 224);
+		field(45, 259);
 		if (System.currentTimeMillis() - featAt < 1600 && !tetro.feat.isEmpty()) {
 			String what = tr("tetro." + tetro.feat);
 			double w = ui.width(what, 2.6) + 12, mid = x0 + size * 5;
@@ -1187,6 +1232,7 @@ final class GamesUi {
 			if (tetro.combo > 0) ui.center(tr("combo", tetro.combo), mid, 113.5, 2, WHITE);
 		}
 		if (over()) return;
+		beside(281, 147);
 		if (pad("back", 19, 281)) tetro.move(-1);
 		if (pad("right", 49.5, 281)) tetro.move(1);
 		if (pad("turn", 80, 281)) tetro.rotate(1);
@@ -1215,6 +1261,7 @@ final class GamesUi {
 		double x0 = 8, y0 = 74, size = 36;
 		ui.center(String.format("%,d", merge.score), 80, 48, 5, INK);
 		ui.right(tr("record_short", String.format("%,d", Math.max(Games.best("merge"), merge.score))), 151, 51, 2, DIM);
+		field(70, 222);
 		ui.round(x0 - 3, y0 - 3, size * 4 + 6, size * 4 + 6, 8, PANEL);
 		for (int i = 0; i < 16; i++) ui.round(x0 + i % 4 * size + 1.5, y0 + i / 4 * size + 1.5, size - 3, size - 3, 6, FIELD);
 		long now = System.currentTimeMillis() - mergedAt;
@@ -1233,6 +1280,7 @@ final class GamesUi {
 		}
 		// the way up, from coal to the totem
 		int best = merge.richest();
+		beside(233, 85);
 		for (int i = 1; i <= Solo.Merge.TOP; i++) {
 			double cx = 80 + (i - (Solo.Merge.TOP + 1) / 2.0) * 9;
 			java.awt.image.BufferedImage img = Pictures.texture("item/" + ORES[i]);
@@ -1241,6 +1289,7 @@ final class GamesUi {
 			if (i == best) ui.round(cx - 3, 244, 6, 1.4, 0.7, accent());
 		}
 		ui.center(tr("merge.hint"), 80, 262, 2, DIM);
+		field(70, 222);
 		if (over()) return;
 		if (ui.click && ui.hover(0, 66, 160, 200)) {
 			ui.click = false;
@@ -1266,16 +1315,19 @@ final class GamesUi {
 	private static final int PIG = 15;
 
 	private static void flying() {
-		double x0 = 6, y0 = 46, w = Solo.Flap.W, h = Solo.Flap.H;
-		if (ui.clicked(0, 43, 160, 258) && !over()) {
+		double x0 = 6, y0 = 46, h = Solo.Flap.H, s = (ui.h - 29.5) / (h + 20), w = ui.lie ? ui.w / s : Solo.Flap.W;
+		ui.view(-x0 * s, 17 - y0 * s, s);
+		flap.seen = w;
+		if (ui.clicked(0, 43, w + 12, 258) && !over()) {
 			if (paused) resume();
 			flap();
 		}
 		ui.clip(x0, y0, w, h + 20);
 		boolean late = flap.score / 10 % 2 == 1; // evening every ten columns
 		ui.gradient(x0, y0, w, h, late ? 0xFF2C2F6E : 0xFF6DB3F2, late ? 0xFFE58A5F : 0xFFCBE8FF);
-		for (int i = 0; i < 4; i++) {
-			double cx = x0 + Math.floorMod((long) (i * 61 - flap.way * 0.25), 200L) - 30, cy = y0 + 24 + i * 23 % 70;
+		int clouds = ui.lie ? 9 : 4;
+		for (int i = 0; i < clouds; i++) {
+			double cx = x0 + Math.floorMod((long) (i * 61 - flap.way * 0.25), (long) w + 52) - 30, cy = y0 + 24 + i * 23 % 70;
 			ui.round(cx, cy, 30, 8, 2, 0x90FFFFFF);
 			ui.round(cx + 7, cy - 5, 15, 8, 2, 0x90FFFFFF);
 		}
@@ -1288,15 +1340,18 @@ final class GamesUi {
 			ui.rect(x0 + c[0] - 1.5, y0 + top - 4, tile + 3, 4, 0xFF4F9A3A);
 			ui.rect(x0 + c[0] - 1.5, y0 + low, tile + 3, 4, 0xFF4F9A3A);
 		}
-		for (int i = 0; i < 9; i++) block(grass, x0 - flap.way % 20 + i * 20, y0 + h, 20);
+		for (int i = 0; i < w / 20 + 1; i++) block(grass, x0 - flap.way % 20 + i * 20, y0 + h, 20);
 		bird(x0 + Solo.Flap.AT, y0 + flap.y, flap.score >= PIG);
 		ui.unclip();
-		ui.center("" + flap.score, 80, 54, 8, WHITE);
+		double mid = ui.w / 2;
+		ui.center("" + flap.score, mid, ui.lie ? 24 : 54, 8, WHITE);
 		if (!flap.flying) {
-			ui.round(30, 172, 100, 20, 9, 0xD02A2C33);
-			ui.center(tr("flap.start"), 80, 179.6, 2.2, WHITE);
+			ui.round(mid - 50, low(172) + (ui.lie ? 75 : 0), 100, 20, 9, 0xD02A2C33);
+			ui.center(tr("flap.start"), mid, low(179.6) + (ui.lie ? 75 : 0), 2.2, WHITE);
 		}
-		ui.center(tr("record_short", Math.max(Games.best("flap"), flap.score)), 80, 287, 2, DIM);
+		String record = tr("record_short", Math.max(Games.best("flap"), flap.score));
+		if (ui.lie) ui.right(record, ui.w - 6, 22, 2, WHITE);
+		else ui.center(record, 80, 287, 2, DIM);
 	}
 
 	private static void block(java.awt.image.BufferedImage img, double x, double y, double size) {
@@ -1363,7 +1418,10 @@ final class GamesUi {
 	}
 
 	private static void running() {
-		if (ui.click && ui.hover(0, 43, 160, 258) && !over()) {
+		// a phone that lies sees more of the land at both sides
+		double zoom = (ui.h - 29.5) / 236, half = ui.lie ? ui.w / 2 / zoom : 74, side = 80 - half;
+		ui.view(ui.w / 2 - 80 * zoom, 17 - 46 * zoom, zoom);
+		if (ui.click && ui.hover(side, 43, half * 2, 258) && !over()) {
 			ui.click = false;
 			if (paused) resume();
 			swipeX = ui.mouseX;
@@ -1378,11 +1436,12 @@ final class GamesUi {
 		}
 		int world = (int) (run.way / 600) % 3;
 		int[] c = WORLDS[world];
-		ui.clip(6, 46, 148, 236);
-		ui.gradient(6, 46, 148, SKYLINE - 45, c[0], c[1]);
-		if (world == 0) for (int i = 0; i < 3; i++) ui.round(16 + i * 48 + Math.sin(i * 9) * 8, 60 + i * 17 % 30, 28, 7, 2, 0xA0FFFFFF);
-		else if (world == 2) for (int i = 0; i < 30; i++) ui.rect(8 + i * 53 % 144, 48 + i * 37 % 60, 0.7, 0.7, 0xB0FFFFFF);
-		ui.rect(6, SKYLINE - 3, 148, 180, shade(c[2], 0.85));
+		ui.clip(side, 46, half * 2, 236);
+		ui.gradient(side, 46, half * 2, SKYLINE - 45, c[0], c[1]);
+		int more = ui.lie ? 3 : 1;
+		if (world == 0) for (int i = 0; i < 3 * more; i++) ui.round(side + 10 + i * 48 + Math.sin(i * 9) * 8, 60 + i * 17 % 30, 28, 7, 2, 0xA0FFFFFF);
+		else if (world == 2) for (int i = 0; i < 30 * more; i++) ui.rect(side + 2 + i * 53 % (half * 2 - 4), 48 + i * 37 % 60, 0.7, 0.7, 0xB0FFFFFF);
+		ui.rect(side, SKYLINE - 3, half * 2, 180, shade(c[2], 0.85));
 		double far = Solo.Run.AHEAD - 6;
 		int first = (int) Math.floor((run.way - BACK) / 4);
 		for (int i = first + 16; i >= first; i--) {
@@ -1455,6 +1514,7 @@ final class GamesUi {
 		things.values().forEach(Runnable::run);
 		if (run.stumble > 0 || run.over) creeper(sx(run.x * LANE * 0.7, 2.9), 281 + Math.max(0, 4 - run.stumble) * 6 * (run.over ? 0 : 1));
 		ui.unclip();
+		ui.shift(80, -28);
 
 		// score above, helps below
 		ui.round(50, 50, 60, 15, 7, 0x90101116);
@@ -1462,7 +1522,7 @@ final class GamesUi {
 		ui.round(116, 50, 34, 15, 7, 0x90101116);
 		if (gem != null) ui.picture(gem, 119, 52.5, 10, 10);
 		ui.text("" + run.emeralds, 131, 54.6, 2.4, WHITE);
-		double hx = 12;
+		double hx = ui.lie ? 156 : 12;
 		if (run.totem && totem != null) {
 			ui.picture(totem, hx, 51, 13, 13);
 			hx += 16;
@@ -1471,11 +1531,12 @@ final class GamesUi {
 			magnet(hx + 6, 57, 11);
 			ui.round(hx, 65, 12 * run.magnet / 9, 1.6, 0.8, 0xFFE4472F);
 		}
+		ui.shift(80, -123);
 		if (run.way < 22) {
 			ui.round(22, 246, 116, 20, 9, 0xD02A2C33);
 			ui.center(tr("run.hint"), 80, 253.6, 2, WHITE);
 		}
-		ui.center(tr("record_short", String.format("%,d", Math.max(Games.best("run"), run.score()))), 80, 288, 2, DIM);
+		if (!ui.lie) ui.center(tr("record_short", String.format("%,d", Math.max(Games.best("run"), run.score()))), 80, 288, 2, DIM);
 	}
 
 	private static void magnet(double cx, double cy, double w) {
@@ -1591,6 +1652,7 @@ final class GamesUi {
 	}
 
 	private static void reaction() {
+		field(44, 238);
 		if (light != 5 && ui.clicked(0, 43, 160, 258)) react();
 		int color = light == 1 ? 0xFFC93A3A : light == 2 ? 0xFF35B65E : light == 3 ? 0xFFE08A1E : 0xFF2B6FE0;
 		ui.round(6, 46, 148, 190, 12, color);
@@ -1607,6 +1669,7 @@ final class GamesUi {
 		ui.center(ui.trim(big, 140, 6), 80, 130, 6, WHITE);
 		if (light == 5) ui.center(tr(record ? "new_record" : "react.average"), 80, 152, 2.6, WHITE);
 		else ui.center(tr(light == 1 ? "react.hold" : light == 2 ? "react.press" : "react.start"), 80, 152, 2.2, WHITE);
+		beside(242, 60);
 		for (int i = 0; i < 5; i++) {
 			double cx = 22 + i * 29;
 			ui.round(cx - 13, 242, 26, 20, 6, i < round ? FIELD : PANEL);
@@ -1620,6 +1683,7 @@ final class GamesUi {
 	// ---- black jack ----
 
 	private static void jack() {
+		field(44, 236);
 		ui.round(5, 45, 150, 190, 12, 0xFF1D6B45);
 		ui.center(tr("jack.rule"), 80, 134, 1.8, 0x90FFFFFF);
 		ui.center(tr("jack.rule2"), 80, 141, 1.8, 0x90FFFFFF);
@@ -1648,6 +1712,7 @@ final class GamesUi {
 			ui.round(80 - w / 2, 118, w, 15, 7, jack.won > 0 ? GOLD : 0xE02A2C33);
 			ui.center(s, 80, 122.4, 3, WHITE);
 		}
+		beside(241, 52);
 		ui.text(tr("jack.chips", jack.chips), 12, 241, 2.6, INK);
 		ui.right(tr("jack.bet", jack.playing ? jack.bets() : Math.min(bet, jack.chips)), 148, 241, 2.6, accent());
 		if (jack.asking) {

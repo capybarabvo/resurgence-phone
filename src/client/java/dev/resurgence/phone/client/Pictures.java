@@ -185,8 +185,13 @@ final class Pictures {
 	}
 
 	/** Copies ARGB pixels into a game image of the same size. */
+	/** The memory of a picture with one number for each pixel. */
+	static int[] pixels(BufferedImage image) {
+		return ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+	}
+
 	static void copy(BufferedImage from, NativeImage to, boolean opaque) {
-		int[] px = ((DataBufferInt) from.getRaster().getDataBuffer()).getData();
+		int[] px = pixels(from);
 		long ptr = to.getPointer();
 		int alpha = opaque ? 0xFF000000 : 0;
 		for (int i = 0; i < px.length; i++) {

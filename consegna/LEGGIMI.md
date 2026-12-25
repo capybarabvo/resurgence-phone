@@ -1,12 +1,12 @@
-# Resurgence Phone 4.4.0 · Minecraft Fabric
+# Resurgence Phone 4.5.0 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-4.4.0.jar` | 21 |
-| 26.2 | `resurgence-phone-4.4.0+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-4.5.0.jar` | 21 |
+| 26.2 | `resurgence-phone-4.5.0+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 
@@ -22,6 +22,7 @@ Serve solo a chi usa il telefono. Il server Minecraft non deve installare nulla 
 - Quando ti chiamano, **K** risponde e **J** rifiuta. Se è una videochiamata rispondi con la fotocamera accesa.
 - Per girarti col telefono aperto **tieni premuto il tasto destro** e muovi il mouse. Va bene anche il sinistro, sull'immagine della fotocamera o fuori dal telefono.
 - Un clic destro senza muovere il mouse torna indietro.
+- **H** gira il telefono in orizzontale e di nuovo in verticale, sia in mano sia aperto. Vale per tutte le app. Il tasto si cambia in **Opzioni → Comandi**; c'è anche un pulsante tirando giù la barra in alto e una voce nelle Impostazioni.
 
 ## Il codice
 La prima volta che apri il telefono scegli un **codice** di 6-12 cifre. Poi il telefono te lo chiede **una volta ogni volta che avvii Minecraft**, alla prima apertura.
@@ -29,7 +30,7 @@ La prima volta che apri il telefono scegli un **codice** di 6-12 cifre. Poi il t
 - Serve perché con un account craccato chiunque può mettersi il tuo nome: senza il codice non entra nel tuo telefono.
 - **Finché non lo metti non arrivano messaggi e chiamate.**
 - Dopo 5 errori il ponte blocca i tentativi per un quarto d'ora.
-- **Se lo perdi non si può recuperare**, nemmeno chiedendo a noi. Si cambia in **Impostazioni → Codice di sblocco**.
+- **Se lo perdi nessuno può leggerlo o ridartelo.** Chi gestisce il ponte può però azzerarlo: al prossimo avvio ne scegli uno nuovo. Sullo stesso PC ritrovi i tuoi dati. Si cambia in **Impostazioni → Codice di sblocco**.
 - Il primo che usa il telefono con un account ne sceglie il codice: apritelo presto, soprattutto con gli account craccati.
 
 ## I tuoi dati
@@ -37,6 +38,7 @@ Amici, messaggi, foto, video, record e impostazioni stanno nella cartella `.resu
 
 - Se avevi il telefono in due modpack, foto e record si uniscono. Agli amici che c'erano solo nel secondo parte una nuova richiesta.
 - Su un altro PC, con lo stesso account e il codice giusto, tornano amici e gruppi. Messaggi e foto restano sul PC di prima.
+- Il ponte tiene fino a 10 copie vecchie di amici e gruppi, cifrate col tuo codice. Chi lo gestisce può rimettertene una se qualcosa va storto, ma non può leggerle.
 - Non aprire due Minecraft insieme con lo stesso account: uno può sovrascrivere i dati dell'altro.
 
 ## Scudo
@@ -82,6 +84,10 @@ Basta che **uno dei due** incolli il codice, e non serve essere collegati nello 
 - Le **chiamate di gruppo**, voce o video, arrivano a 5 persone. Chi arriva tardi trova il pulsante **Entra**.
 - Chi ha creato il gruppo può aggiungere e togliere persone. Se esce, il gruppo si chiude per tutti.
 - Due persone del gruppo che non sono amiche tra loro parlano solo attraverso il ponte e non vedono l'IP l'una dell'altra. Accanto al nome c'è un **+** per chiedere l'amicizia.
+
+## Silenziare qualcuno in chiamata
+Premi l'altoparlante sul riquadro di una persona, o quello accanto all'ingranaggio se siete in due: non la senti più, e gli altri continuano a sentirla. Premilo ancora per risentirla.
+Tutti vedono chi è silenziato e da chi. Per gli altri serve la 4.5; con chi ha una versione prima tu smetti di sentirlo lo stesso, ma lui non lo vede. Finita la chiamata torna tutto normale.
 
 ## Microfono e altoparlante
 In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante una chiamata, scegli quali usare. Il cambio vale subito, anche a chiamata iniziata.
@@ -139,7 +145,7 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - Per sfide e classifiche dovete avere **entrambi** almeno la 3.0, per la classifica di Minecart Surfers la 3.1. Con chi ha la 2.x funzionano solo chiamate e messaggi.
 
 ## Interfaccia
-- L'app **BatixVen** apre il canale YouTube dentro il telefono e guardi i video da lì. Rimetti il telefono in mano mentre un video va e si gira in orizzontale. Serve Chrome, Edge o Brave installato, altrimenti si apre nel browser. Il volume segue quello principale di Minecraft.
+- L'app **BatixVen** apre il canale YouTube dentro il telefono e guardi i video da lì. Rimetti il telefono in mano mentre un video va e si gira in orizzontale. Serve Chrome, Edge o Brave installato, altrimenti si apre nel browser. Il volume segue quello principale di Minecraft. I video partono a 1080p, fino a 60 immagini al secondo se il video le ha e il PC ce la fa. Il pulsante in basso a destra mostra solo il video. Mentre un video va, il gioco perde un po' di FPS.
 - La home ha due pagine: rotella del mouse, trascinamento o clic sui puntini.
 - Clicca la barra in alto per le notifiche e gli interruttori rapidi, la linea in basso per tornare alla home.
 - In **Impostazioni** scegli tema chiaro o scuro, sfondo e colore. Come sfondo va bene anche una tua foto.

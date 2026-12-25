@@ -229,7 +229,8 @@ public final class Lens {
 			lend(main, raw);
 			updateGlobals(mc, renderer, delta, camera, rw, rh);
 
-			double half = Math.tan(Math.toRadians(!front ? 35 : h > w * 3 / 2 ? 40 : 30)) / zoom / cropY; // tall call pictures need a wider view
+			// tall call pictures need a wider view; on its side the phone sees as much along its long edge as when it stands
+			double half = Math.tan(Math.toRadians(!front ? 35 : Math.max(w, h) > Math.min(w, h) * 3 / 2 ? 40 : 30)) * Math.min(1, h / (double) w) / zoom / cropY;
 			float far = camera.depthFar, fov = (float) (2 * Math.atan(half));
 			camera.setupPerspective(0.05F, far, (float) Math.toDegrees(fov), rw, rh);
 			camera.prepareCullFrustum(camera.getViewRotationMatrix(new Matrix4f()),
