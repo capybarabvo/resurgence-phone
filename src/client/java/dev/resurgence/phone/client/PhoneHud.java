@@ -1,6 +1,6 @@
 package dev.resurgence.phone.client;
 
-import com.mojang.blaze3d.platform.NativeImage;
+
 import dev.resurgence.phone.ResurgencePhone;
 import java.awt.AlphaComposite;
 import java.awt.Color;
@@ -51,9 +51,6 @@ final class PhoneHud {
 		if (note != null && ref.equals(note.ref())) note = null;
 	}
 
-	static void clear() {
-		note = null;
-	}
 
 	static void render(GuiGraphics g, DeltaTracker delta) {
 		Minecraft mc = Minecraft.getInstance();
@@ -155,17 +152,11 @@ final class PhoneHud {
 		}
 		p.dispose();
 		if (texture == null) {
-			texture = new Card(tw, th);
+			texture = new Moving.Smooth(tw, th);
 			Minecraft.getInstance().getTextureManager().register(CARD, texture);
 		}
 		Pictures.copy(img, texture.getPixels(), false);
 		texture.upload();
 	}
 
-	private static final class Card extends DynamicTexture {
-		Card(int w, int h) {
-			super(() -> "Resurgence Phone card", new NativeImage(w, h, false));
-			sampler = com.mojang.blaze3d.systems.RenderSystem.getSamplerCache().getClampToEdge(com.mojang.blaze3d.textures.FilterMode.LINEAR);
-		}
-	}
 }

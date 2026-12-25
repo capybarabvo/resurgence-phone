@@ -48,6 +48,10 @@ public final class Store {
 		/** Somebody may have our code, so requests can come. */
 		public boolean codeGiven;
 		public boolean videoSound = true;
+		/** Volume of videos, in percent of the one of the game. */
+		public int media = 100;
+		/** The code is asked each time the phone was locked, not only once. */
+		public boolean lockEach;
 		public int handHints;
 		/** Names of the devices for the voice, empty for the ones of the system, and the strength of the microphone in percent. */
 		public String microphone = "", speaker = "";

@@ -103,11 +103,23 @@ final class Film {
 		jump = (int) Math.clamp(part * total, 0, Math.max(0, total - 1));
 	}
 
+	/** With the volume of the phone. */
+	private static byte[] loud(byte[] pcm) {
+		int percent = Store.settings.media;
+		for (int i = 0; percent < 100 && i + 1 < pcm.length; i += 2) {
+			int s = (short) (pcm[i] & 0xFF | pcm[i + 1] << 8) * percent / 100;
+			pcm[i] = (byte) s;
+			pcm[i + 1] = (byte) (s >> 8);
+		}
+		return pcm;
+	}
+
 	private static void play(Path path, int mine) {
 		SourceDataLine line = null;
 		try (Tape tape = Tape.open(path)) {
 			total = tape.pictures.size();
 			int heard = 0, drawn = -1, base = 0;
+			byte[] before = null;
 			long clock = System.nanoTime();
 			boolean running = false;
 			if (tape.sounds.size() >= total && Voice.testSpeaker == null) {
@@ -149,13 +161,17 @@ final class Film {
 					at = Math.min(total - 1, base + (int) ((System.nanoTime() - clock) * Video.FPS / 1_000_000_000L));
 					// the sound is given a little before its moment, without waiting for the line
 					while (line != null && heard < Math.min(total, at + 4) && line.available() >= Video.SAMPLES * 2) {
-						byte[] pcm = tape.read(tape.sounds.get(heard++));
+						byte[] pcm = loud(tape.read(tape.sounds.get(heard++)));
 						line.write(pcm, 0, pcm.length & ~1);
 					}
 				}
 				if (at != drawn) {
 					drawn = at;
-					BufferedImage img = Pictures.fromJpeg(tape.read(tape.pictures.get(at)), 2048);
+					byte[] jpeg = tape.read(tape.pictures.get(at));
+					// the clips of Instacraft have each picture twice
+					if (java.util.Arrays.equals(jpeg, before) && PICTURE.w > 0) continue;
+					before = jpeg;
+					BufferedImage img = Pictures.fromJpeg(jpeg, 2048);
 					Minecraft.getInstance().execute(() -> {
 						if (session != mine) return;
 						PICTURE.show(img);

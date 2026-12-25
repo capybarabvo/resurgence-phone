@@ -7,10 +7,10 @@ const MAX_EVENT: usize = 6_000;
 const MAX_EVENTS: i64 = 50_000;
 const MAX_PHOTO: usize = 400_000;
 const PAGE: usize = 1_000_000;
-const MAX_DISK: usize = 500_000_000;
+const MAX_DISK: usize = 2_000_000_000;
 /// Of the public posts: events kept, room for the photos, and players who must complain before a post goes away.
 const KEEP: i64 = 6_000;
-const KEEP_DISK: usize = 450_000_000;
+const KEEP_DISK: usize = 1_800_000_000;
 const REPORTS: i64 = 3;
 
 #[durable_object]

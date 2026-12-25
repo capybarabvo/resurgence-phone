@@ -1,6 +1,5 @@
 package dev.resurgence.phone.client;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import dev.resurgence.phone.ResurgencePhone;
 import java.awt.AlphaComposite;
 import java.awt.Color;
@@ -49,7 +48,7 @@ final class Ui {
 	}
 
 	/** A drawing: what is behind it, and if it differs from the one before. */
-	private record Frame(Canvas canvas, List<Quad> quads, boolean changed) {}
+	private record Frame(Canvas canvas, List<Quad> quads, boolean snow, boolean changed) {}
 
 	private static final ExecutorService PAINTER = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "Resurgence Phone screen");
@@ -69,7 +68,10 @@ final class Ui {
 	private double clipX, clipY, clipW, clipH;
 
 	List<Quad> quads = List.of();
+	/** It snows between the pictures behind the screen and what is drawn on it. */
+	boolean snow;
 	private List<Quad> building = new ArrayList<>();
+	private boolean snowing;
 	/** How many different pictures were shown. */
 	long count;
 	private double rawX = -50, rawY = -50;
@@ -102,6 +104,7 @@ final class Ui {
 		full = lie ? H / LIE : W;
 		strokes = new ArrayList<>(512);
 		building = new ArrayList<>();
+		snowing = false;
 		stroke(g -> {
 			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 			g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -127,17 +130,18 @@ final class Ui {
 		if (c.texture == null) {
 			c.back = new BufferedImage(c.w * S, c.h * S, BufferedImage.TYPE_INT_ARGB);
 			c.front = new BufferedImage(c.w * S, c.h * S, BufferedImage.TYPE_INT_ARGB);
-			c.texture = new Glass(c.w * S, c.h * S);
+			c.texture = new Moving.Smooth(c.w * S, c.h * S);
 			Minecraft.getInstance().getTextureManager().register(c.id, c.texture);
 		}
 		List<Consumer<Graphics2D>> all = strokes;
 		List<Quad> behind = building;
-		painting = CompletableFuture.supplyAsync(() -> paint(c, all, behind), PAINTER);
+		boolean snow = snowing;
+		painting = CompletableFuture.supplyAsync(() -> paint(c, all, behind, snow), PAINTER);
 		click = release = false;
 		wheel = 0;
 	}
 
-	private static Frame paint(Canvas c, List<Consumer<Graphics2D>> all, List<Quad> behind) {
+	private static Frame paint(Canvas c, List<Consumer<Graphics2D>> all, List<Quad> behind, boolean snow) {
 		long began = System.nanoTime();
 		Graphics2D g = c.back.createGraphics();
 		try {
@@ -150,7 +154,7 @@ final class Ui {
 		boolean changed = !c.used || !java.util.Arrays.equals(Pictures.pixels(c.back), Pictures.pixels(c.front));
 		if (changed) Pictures.copy(c.back, c.texture.getPixels(), false);
 		paintNanos += System.nanoTime() - began;
-		return new Frame(c, behind, changed);
+		return new Frame(c, behind, snow, changed);
 	}
 
 	/** Every frame of the game: puts the last drawing on the glass when it is ready. */
@@ -169,6 +173,7 @@ final class Ui {
 		if (f.changed || c != shown || !f.quads.equals(quads)) count++;
 		shown = c;
 		quads = f.quads;
+		snow = f.snow;
 		return true;
 	}
 
@@ -280,13 +285,6 @@ final class Ui {
 		});
 	}
 
-	/** Letters are drawn larger than they are seen: read between the pixels, not the nearest one. */
-	private static final class Glass extends DynamicTexture {
-		Glass(int w, int h) {
-			super(() -> "Resurgence Phone screen", new NativeImage(w, h, false));
-			sampler = com.mojang.blaze3d.systems.RenderSystem.getSamplerCache().getClampToEdge(com.mojang.blaze3d.textures.FilterMode.LINEAR);
-		}
-	}
 
 	/** A flat shape: x and y of each corner. Without smooth edges, which cost most of the time here. */
 	void poly(int argb, double... at) {
@@ -306,6 +304,17 @@ final class Ui {
 
 	void image(BufferedImage img) {
 		stroke(g -> g.drawImage(img, 0, 0, null));
+	}
+
+	/** A picture behind the whole glass, that it can snow on. */
+	void behind(Identifier picture, boolean snow) {
+		stroke(g -> {
+			g.setComposite(AlphaComposite.Clear);
+			g.fillRect(0, 0, H * S, H * S);
+			g.setComposite(AlphaComposite.SrcOver);
+		});
+		building.add(new Quad(picture, 0, 0, lie ? H : W, lie ? W : H, 0, 0, 1, 1));
+		snowing = snow;
 	}
 
 	void round(double x, double y, double w, double h, double r, int argb) {

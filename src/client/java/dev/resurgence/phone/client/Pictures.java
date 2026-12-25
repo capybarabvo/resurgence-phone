@@ -27,12 +27,18 @@ final class Pictures {
 	}
 
 	static byte[] toJpeg(BufferedImage image, float quality) throws IOException {
+		return toJpeg(image, quality, false);
+	}
+
+	/** Tight takes longer to write, for the same picture in fewer bytes. */
+	static byte[] toJpeg(BufferedImage image, float quality, boolean tight) throws IOException {
 		ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
 		ByteArrayOutputStream out = new ByteArrayOutputStream(16_384);
 		try (ImageOutputStream stream = ImageIO.createImageOutputStream(out)) {
 			ImageWriteParam param = writer.getDefaultWriteParam();
 			param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
 			param.setCompressionQuality(quality);
+			if (tight) param.setProgressiveMode(ImageWriteParam.MODE_DEFAULT);
 			writer.setOutput(stream);
 			writer.write(null, new IIOImage(image, null, null), param);
 		} finally {

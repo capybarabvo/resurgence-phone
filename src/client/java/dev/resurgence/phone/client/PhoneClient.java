@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.glfw.GLFW;
@@ -20,6 +21,8 @@ public final class PhoneClient implements ClientModInitializer {
 	static final KeyMapping HIGHER = new KeyMapping("key.resurgence_phone.higher", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UP, KEYS);
 
 	static final KeyMapping TURN = new KeyMapping("key.resurgence_phone.turn", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_H, KEYS);
+	static final KeyMapping LOUDER = new KeyMapping("key.resurgence_phone.louder", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PAGE_UP, KEYS);
+	static final KeyMapping QUIETER = new KeyMapping("key.resurgence_phone.quieter", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PAGE_DOWN, KEYS);
 
 	private static boolean started, reminded;
 
@@ -31,15 +34,16 @@ public final class PhoneClient implements ClientModInitializer {
 		KeyBindingHelper.registerKeyBinding(LOWER);
 		KeyBindingHelper.registerKeyBinding(HIGHER);
 		KeyBindingHelper.registerKeyBinding(TURN);
+		KeyBindingHelper.registerKeyBinding(LOUDER);
+		KeyBindingHelper.registerKeyBinding(QUIETER);
 		HudElementRegistry.addLast(ResurgencePhone.id("strip"), PhoneHud::render);
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
-			// also after a change of server inside a network: a call goes on
+			// the phone stays in the hand with what it shows; only the camera begins again in the new world
 			Video.stop();
-			PhoneView.reset();
 			Lens.reset();
-			PhoneUi.newWorld();
 		});
+		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> ScreenEvents.afterRender(screen).register((s, g, x, y, delta) -> PhoneView.whileLoading(g)));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(PhoneClient::clear));
 		ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
 			// only now the game knows who plays
@@ -62,7 +66,7 @@ public final class PhoneClient implements ClientModInitializer {
 	private static void clear() {
 		CallClient.hangup();
 		Video.stop();
-		PhoneView.reset();
+		PhoneView.stowed = false;
 		Lens.reset();
 	}
 
@@ -126,13 +130,18 @@ public final class PhoneClient implements ClientModInitializer {
 		while (LOWER.consumeClick()) PhoneView.lower(1);
 		while (HIGHER.consumeClick()) PhoneView.lower(-1);
 		while (TURN.consumeClick()) if (PhoneView.out()) PhoneUi.turn();
+		while (LOUDER.consumeClick()) if (PhoneView.out()) PhoneUi.volume(10);
+		while (QUIETER.consumeClick()) if (PhoneView.out()) PhoneUi.volume(-10);
 		PhoneView.tick();
 		Friends.tick();
 		Games.tick();
 		Insta.tick();
 		Updates.tick();
 		PackGuard.tick(mc);
-		if (mc.player == null) return;
+		if (mc.player == null) {
+			Tube.tick(); // no picture of the game calls it now
+			return;
+		}
 		CallClient.tick();
 		CallClient.unblock();
 	}

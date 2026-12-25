@@ -33,7 +33,13 @@ import net.minecraft.client.Minecraft;
 final class Account {
 	private Account() {}
 
-	static final int MIN = 6, MAX = 12;
+	/** What a code is made of: numbers, letters and numbers, or words as the player likes. */
+	static final int PIN = 0, PASSWORD = 1, WORD = 2;
+	static final int MIN = 6, MAX = 12, MAX_TEXT = 32;
+	/** Of the code that is asked now. */
+	static int kind;
+	/** The right code was given before, and is asked again because the phone was locked. */
+	static boolean locked;
 
 	/** What the screen of the code asks. */
 	enum Ask { LOOKING, ENTER, CHOOSE, REPEAT, CHANGED }
@@ -41,6 +47,7 @@ final class Account {
 	/** Kept on this computer, so the phone opens also without the bridge. */
 	static final class Local {
 		String check = "";
+		int kind;
 	}
 
 	/** The copy on the bridge, sealed. */
@@ -88,6 +95,7 @@ final class Account {
 		id = Minecraft.getInstance().getUser().getProfileId();
 		name = Minecraft.getInstance().getUser().getName();
 		local = Store.read(file(), Local.class, new Local());
+		kind = local.kind;
 		ask = local.check.isEmpty() ? Ask.LOOKING : Ask.ENTER;
 		if (ask == Ask.LOOKING) look();
 	}
@@ -107,10 +115,29 @@ final class Account {
 		});
 	}
 
-	/** The digits typed on the screen. */
-	static void enter(String code) {
-		if (busy || code.length() < MIN || code.length() > MAX || ask == Ask.LOOKING || ask == Ask.CHANGED) return;
+	static int max() {
+		return kind == PIN ? MAX : MAX_TEXT;
+	}
+
+	/** Why this cannot be a new code of its kind; empty when it can. */
+	static String weak(int kind, String code) {
+		if (code.length() < MIN || code.length() > (kind == PIN ? MAX : MAX_TEXT)) return "code.short";
+		if (kind == PIN && !code.matches("[0-9]+")) return "code.digits";
+		if (kind == PASSWORD && !(code.matches(".*\\p{L}.*") && code.matches(".*[0-9].*"))) return "code.mixed";
+		return "";
+	}
+
+	/** What was typed on the screen. The same letters are the same code on every keyboard. */
+	static void enter(String typed) {
+		String code = java.text.Normalizer.normalize(typed.strip(), java.text.Normalizer.Form.NFC);
+		if (busy || ask == Ask.LOOKING || ask == Ask.CHANGED) return;
 		problem = "";
+		String weak = ask == Ask.CHOOSE ? weak(kind, code) : code.length() < MIN ? "code.short" : "";
+		if (!weak.isEmpty()) {
+			problem = PhoneUi.tr(weak);
+			PhoneUi.dirty();
+			return;
+		}
 		switch (ask) {
 			case CHOOSE -> {
 				first = code;
@@ -148,6 +175,7 @@ final class Account {
 					ask = Ask.CHOOSE;
 				} else if (right) {
 					if (changing) ask = Ask.CHOOSE;
+					else if (locked) unlock();
 					else opened(k, null);
 				} else if (a.code == 200 && !changing) {
 					opened(k, a.body);
@@ -196,6 +224,8 @@ final class Account {
 				if (a.code == 200) {
 					keys = k;
 					remember(k);
+				} else {
+					kind = local.kind;
 				}
 				PhoneUi.go(PhoneUi.App.SETTINGS);
 				PhoneUi.toast(PhoneUi.tr(a.code == 200 ? "code.changed" : "bridge.off"));
@@ -206,6 +236,7 @@ final class Account {
 	/** Another code from the settings: first the old one. */
 	static void startChange() {
 		changing = true;
+		kind = local.kind;
 		ask = Ask.ENTER;
 		problem = "";
 	}
@@ -213,6 +244,7 @@ final class Account {
 	/** The player left the screen of the code. */
 	static void stopChange() {
 		if (busy) return;
+		if (changing) kind = local.kind;
 		changing = false;
 		first = problem = "";
 		if (open) ask = Ask.ENTER;
@@ -221,11 +253,20 @@ final class Account {
 
 	private static void remember(Keys k) {
 		local.check = hash(k);
+		local.kind = kind;
 		Store.write(file(), local);
+	}
+
+	private static void unlock() {
+		locked = false;
+		wrong = 0;
+		PhoneUi.go(PhoneUi.App.HOME);
 	}
 
 	private static void opened(Keys k, byte[] safe) {
 		keys = k;
+		locked = false;
+		ask = Ask.ENTER;
 		wrong = 0;
 		if (safe != null) {
 			unseal(k, safe);

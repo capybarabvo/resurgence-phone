@@ -38,7 +38,31 @@ public final class Strip {
 		return list.size();
 	}
 
+	private static long[] times;
+	private static int timed;
+	private static String timeName;
+
+	/** Time between the pictures of the game: the usual one, the slow ones and the slowest. */
+	static void time(String label, int count) {
+		timeName = label;
+		times = new long[count + 1];
+		timed = 0;
+	}
+
+	private static void clock() {
+		if (times == null) return;
+		times[timed++] = System.nanoTime();
+		if (timed < times.length) return;
+		long[] d = new long[timed - 1];
+		for (int i = 0; i < d.length; i++) d[i] = times[i + 1] - times[i];
+		double sum = java.util.Arrays.stream(d).sum() / 1e6;
+		java.util.Arrays.sort(d);
+		times = null;
+		Pilot.say(String.format(java.util.Locale.ROOT, "time %s avg=%.2f half=%.2f p95=%.2f p99=%.2f worst=%.2f ms", timeName, sum / d.length, d[d.length / 2] / 1e6, d[d.length * 95 / 100] / 1e6, d[d.length * 99 / 100] / 1e6, d[d.length - 1] / 1e6));
+	}
+
 	public static void frame() {
+		clock();
 		if (left <= 0) return;
 		Minecraft mc = Minecraft.getInstance();
 		int s = mc.getWindow().getGuiScale(), w = 182 * s, h = 22 * s;

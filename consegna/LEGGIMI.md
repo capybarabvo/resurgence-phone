@@ -1,12 +1,12 @@
-# Resurgence Phone 4.5.0 · Minecraft Fabric
+# Resurgence Phone 4.5.1 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-4.5.0.jar` | 21 |
-| 26.2 | `resurgence-phone-4.5.0+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-4.5.1.jar` | 21 |
+| 26.2 | `resurgence-phone-4.5.1+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 
@@ -21,16 +21,26 @@ Serve solo a chi usa il telefono. Il server Minecraft non deve installare nulla 
 - Le notifiche escono in alto nello schermo per 5 secondi. Con **K** apri direttamente quella che vedi.
 - Quando ti chiamano, **K** risponde e **J** rifiuta. Se è una videochiamata rispondi con la fotocamera accesa.
 - Per girarti col telefono aperto **tieni premuto il tasto destro** e muovi il mouse. Va bene anche il sinistro, sull'immagine della fotocamera o fuori dal telefono.
-- Un clic destro senza muovere il mouse torna indietro.
+- Un clic destro senza muovere il mouse torna indietro. Lo fa anche la **freccia** in basso a sinistra, in tutte le app.
 - **H** gira il telefono in orizzontale e di nuovo in verticale, sia in mano sia aperto. Vale per tutte le app. Il tasto si cambia in **Opzioni → Comandi**; c'è anche un pulsante tirando giù la barra in alto e una voce nelle Impostazioni.
+- **Pag su** e **Pag giù** alzano e abbassano il volume dei video, anche col telefono in mano. Oppure usa il cursore tirando giù la barra in alto, o l'altoparlante sul video.
+- Il telefono resta in mano, con la stessa app aperta, mentre Minecraft carica: entrando in un server, in una partita o cambiando dimensione. Un video di YouTube continua.
 
 ## Il codice
-La prima volta che apri il telefono scegli un **codice** di 6-12 cifre. Poi il telefono te lo chiede **una volta ogni volta che avvii Minecraft**, alla prima apertura.
+La prima volta che apri il telefono scegli un **codice**. Può essere:
+
+- **PIN**: da 6 a 12 cifre;
+- **Password**: da 6 a 32 caratteri, con lettere e numeri;
+- **Parola**: una parola o una frase a piacere, da 6 a 32 caratteri.
+
+Poi il telefono te lo chiede **una volta ogni volta che avvii Minecraft**, alla prima apertura.
 
 - Serve perché con un account craccato chiunque può mettersi il tuo nome: senza il codice non entra nel tuo telefono.
 - **Finché non lo metti non arrivano messaggi e chiamate.**
 - Dopo 5 errori il ponte blocca i tentativi per un quarto d'ora.
-- **Se lo perdi nessuno può leggerlo o ridartelo.** Chi gestisce il ponte può però azzerarlo: al prossimo avvio ne scegli uno nuovo. Sullo stesso PC ritrovi i tuoi dati. Si cambia in **Impostazioni → Codice di sblocco**.
+- **Se lo perdi nessuno può leggerlo o ridartelo.** Chi gestisce il ponte può però azzerarlo: al prossimo avvio ne scegli uno nuovo. Sullo stesso PC ritrovi i tuoi dati. Si cambia in **Impostazioni → Codice di sblocco**, anche da un tipo all'altro.
+- Con **Impostazioni → Chiedi il codice → A ogni blocco** il telefono lo richiede ogni volta che lo metti via, non solo all'avvio. Alle chiamate rispondi lo stesso.
+- Su un altro PC, se il codice non è un PIN, premi **Il mio codice ha lettere**.
 - Il primo che usa il telefono con un account ne sceglie il codice: apritelo presto, soprattutto con gli account craccati.
 
 ## I tuoi dati
@@ -145,7 +155,9 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - Per sfide e classifiche dovete avere **entrambi** almeno la 3.0, per la classifica di Minecart Surfers la 3.1. Con chi ha la 2.x funzionano solo chiamate e messaggi.
 
 ## Interfaccia
-- L'app **BatixVen** apre il canale YouTube dentro il telefono e guardi i video da lì. Rimetti il telefono in mano mentre un video va e si gira in orizzontale. Serve Chrome, Edge o Brave installato, altrimenti si apre nel browser. Il volume segue quello principale di Minecraft. I video partono a 1080p, fino a 60 immagini al secondo se il video le ha e il PC ce la fa. Il pulsante in basso a destra mostra solo il video. Mentre un video va, il gioco perde un po' di FPS.
+- L'app **BatixVen** apre il canale YouTube dentro il telefono e guardi i video da lì. Rimetti il telefono in mano mentre un video va e si gira in orizzontale. Serve Chrome, Edge o Brave installato, altrimenti si apre nel browser. Il volume è quello del telefono, insieme a quello principale di Minecraft. I video partono a 1080p, fino a 60 immagini al secondo se il video le ha e il PC ce la fa. Il pulsante in basso a destra mostra solo il video. Con l'ingranaggio del video puoi scegliere una qualità più alta, se c'è. Mentre un video va, il gioco perde un po' di FPS.
+- **Accedere a Google:** nell'app premi **Accedi**. Si apre una finestra normale di Chrome o Edge, perché Google non permette l'accesso dentro il telefono. Entra lì, poi chiudi la finestra o premi **Ho finito**: il telefono riparte da solo. La mod non vede la password. L'accesso resta nella cartella del telefono, su questo PC.
+- Se la rete cade o la pagina si blocca, il telefono la ricarica da solo e riparte dallo stesso punto.
 - La home ha due pagine: rotella del mouse, trascinamento o clic sui puntini.
 - Clicca la barra in alto per le notifiche e gli interruttori rapidi, la linea in basso per tornare alla home.
 - In **Impostazioni** scegli tema chiaro o scuro, sfondo e colore. Come sfondo va bene anche una tua foto.
@@ -164,7 +176,7 @@ In **Impostazioni → Microfono e altoparlante**, o con l'ingranaggio durante un
 - Il ponte tiene gli ultimi 6000 fra post, commenti, mi piace e simili.
 - I vecchi gruppi privati restano fra chi ha ancora la 4.3 e non diventano pubblici.
 - In alto ci sono le **storie**, che durano 24 ore. Il **+** sul tuo cerchio ne aggiunge una, il **+** in alto a sinistra fa un post.
-- Foto e **video** si scelgono dall'Album. Di un video si pubblicano i primi 30 secondi.
+- Foto e **video** si scelgono dall'Album. Di un video si pubblicano i primi 30 secondi. Dalla 4.5.1 sono più nitidi: fino a 720×960 invece di 360×480. Quelli già pubblicati restano com'erano. I video lunghi e pieni di dettagli possono non apparire a chi ha una versione prima.
 - Premi **Segui** su una persona. Toccando **Per te** passi ai soli **Seguiti**. Il cuore in alto mostra mi piace, commenti e nuovi follower.
 - In basso: casa, Reel (solo video, si scorre con la rotella), messaggi, ricerca e profilo.
 

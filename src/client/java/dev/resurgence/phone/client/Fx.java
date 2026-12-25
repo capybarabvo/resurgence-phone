@@ -28,8 +28,9 @@ final class Fx {
 		PhoneUi.dirty();
 	}
 
+	/** The snow is not drawn on the screen: it falls by itself, see {@link #flakes}. */
 	static boolean running() {
-		return kind != null;
+		return kind != null && kind != Kind.SNOW;
 	}
 
 	static boolean party() {
@@ -132,13 +133,47 @@ final class Fx {
 		return Store.settings.seasons && (day >= 1218 || day <= 106);
 	}
 
-	static void snow(Ui ui, int flakes, double strength) {
-		double t = System.currentTimeMillis() % 3_600_000 / 1000.0;
+	/** One flake: its centre and half of its side in units of the glass, and how strong it is, up to 255. */
+	interface Flake {
+		void at(double x, double y, double size, int alpha);
+	}
+
+	private static final BufferedImage DOT = new BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB);
+	private static Moving dot;
+
+	/** A round white point, the picture of every flake. */
+	static net.minecraft.resources.Identifier dot() {
+		if (dot == null) {
+			var g = DOT.createGraphics();
+			g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+			g.fillOval(2, 2, 28, 28);
+			g.dispose();
+			int[] px = Pictures.pixels(DOT);
+			for (int i = 0; i < px.length; i++) px[i] |= 0xFFFFFF; // no dark edge
+			dot = new Moving("dot", false);
+			dot.show(DOT);
+		}
+		return dot.id;
+	}
+
+	/** Flakes that fall now behind the apps (false), or over everything (true). */
+	static boolean snows(Ui ui, boolean over) {
+		if (over && kind == Kind.SNOW && System.currentTimeMillis() - since > length) kind = null;
+		return ui == PhoneUi.MAIN && (over ? kind == Kind.SNOW : ui.snow);
+	}
+
+	/**
+	 * Where each flake is at this moment, on a glass of this size. The graphics card draws them over the finished screen:
+	 * painting the whole screen again for each step of the snow cost the game its frames.
+	 */
+	static void flakes(boolean over, double w, double h, Flake to) {
+		long ms = System.currentTimeMillis();
+		double t = ms % 3_600_000 / 1000.0, strength = over ? Math.clamp((length - ms + since) / 800.0, 0, 1) : 0.8, wide = w + 10, high = h + 10;
 		Random r = new Random(5);
-		for (int i = 0; i < flakes; i++) {
-			double size = 0.6 + r.nextDouble() * 1.3, speed = 9 + size * 11, x = r.nextDouble() * (ui.full + 10), start = r.nextDouble() * (ui.h + 10), wave = r.nextDouble() * 6;
-			double y = (start + t * speed) % (ui.h + 10) - 5, wide = ui.full + 10;
-			ui.disc(ui.left + (x + Math.sin(t * 0.8 + wave) * 5 + wide) % wide - 5, y, size, (int) (strength * (110 + size * 70)) << 24 | 0xFFFFFF);
+		for (int i = 0; i < (over ? 90 : 46); i++) {
+			double size = 0.6 + r.nextDouble() * 1.3, speed = 9 + size * 11, x = r.nextDouble() * wide, start = r.nextDouble() * high, wave = r.nextDouble() * 6;
+			// the picture has an edge of two points around the disc
+			to.at((x + Math.sin(t * 0.8 + wave) * 5 + wide) % wide - 5, (start + t * speed) % high - 5, size * 16 / 14, (int) (strength * (110 + size * 70)));
 		}
 	}
 
@@ -152,7 +187,7 @@ final class Fx {
 		double t = now / 1000.0, fade = Math.min(1, (length - now) / 800.0);
 		Random r = new Random(since);
 		switch (kind) {
-			case SNOW -> snow(ui, 90, fade);
+			case SNOW -> {}
 			case CONFETTI, PARTY -> {
 				for (int i = 0; i < 70; i++) {
 					double x = r.nextDouble() * ui.w, speed = 70 + r.nextDouble() * 70, delay = r.nextDouble() * (length / 1000.0 - 1.5), spin = r.nextDouble() * 9, y = (t - delay) * speed - 6;

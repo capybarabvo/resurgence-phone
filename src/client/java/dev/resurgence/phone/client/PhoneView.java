@@ -10,11 +10,18 @@ import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.GenericMessageScreen;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.gui.screens.ProgressScreen;
+import net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
@@ -74,7 +81,7 @@ public final class PhoneView {
 
 	private static boolean wantsShow() {
 		LocalPlayer p = Minecraft.getInstance().player;
-		if (p == null) return false;
+		if (p == null) return held && loading();
 		return open() || held || CallClient.active() && CallClient.state != CallClient.State.INCOMING && !stowed;
 	}
 
@@ -168,23 +175,74 @@ public final class PhoneView {
 		}
 	}
 
-	static void reset() {
-		stowed = held = false;
-		raise = show = dip = low = lowTo = turn = 0;
-		PhoneUi.turned = false;
+	/** The game shows one of its pages for a world that is not there yet, or not any more. */
+	static boolean loading() {
+		return switch (Minecraft.getInstance().screen) {
+			case LevelLoadingScreen s -> true;
+			case ConnectScreen s -> true;
+			case ServerReconfigScreen s -> true;
+			case GenericMessageScreen s -> true;
+			case ProgressScreen s -> true;
+			case null, default -> false;
+		};
+	}
+
+	private static final Moving BODY = new Moving("body", false);
+	private static java.util.List<Object> bodyOf;
+
+	/** Without a world there is no hand to hold the phone: it is drawn flat over the page, about where the hand has it. */
+	static void whileLoading(GuiGraphics g) {
+		if (!held || !loading()) return;
+		frame();
+		PhoneUi.frame();
+		Ui ui = PhoneUi.MAIN;
+		if (ui.texture() == null) return;
+		boolean lie = ui.shownWide();
+		int cw = (lie ? Ui.H : Ui.W) * Ui.S, ch = (lie ? Ui.W : Ui.H) * Ui.S, edge = 4 * Ui.S;
+		int frame = Store.settings.frame == 0 ? 0xFF1B1C20 : 0xFF000000 | Store.settings.frame;
+		java.util.List<Object> of = java.util.List.of(lie, frame, Phones.now().corner());
+		if (!of.equals(bodyOf)) {
+			bodyOf = of;
+			var img = new java.awt.image.BufferedImage(cw + edge * 2, ch + edge * 2, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+			var p = img.createGraphics();
+			p.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+			int r = (int) (Phones.now().corner() * Ui.S * 2) + edge * 2;
+			p.setColor(new java.awt.Color(frame));
+			p.fillRoundRect(0, 0, img.getWidth(), img.getHeight(), r, r);
+			p.setColor(new java.awt.Color(0x080809)); // as the corners of the screen
+			p.fillRoundRect(Ui.S, Ui.S, img.getWidth() - 2 * Ui.S, img.getHeight() - 2 * Ui.S, r - Ui.S, r - Ui.S);
+			p.dispose();
+			BODY.show(img);
+		}
+		float k = g.guiHeight() * 0.55F / (Ui.H * Ui.S);
+		boolean right = Minecraft.getInstance().options.mainHand().get() == HumanoidArm.LEFT;
+		float x = Math.max(g.guiWidth() * 0.21F, cw * k / 2 + 12);
+		g.pose().pushMatrix();
+		g.pose().translate(right ? g.guiWidth() - x : x, g.guiHeight() * (lie ? 0.78F : 0.69F));
+		g.pose().rotate((float) Math.toRadians(right ? 4 : -4));
+		g.pose().scale(k, k);
+		g.pose().translate(-cw / 2F, -ch / 2F);
+		g.blit(BODY.id, -edge, -edge, cw + edge, ch + edge, 0, 1, 0, 1);
+		for (Ui.Quad q : ui.quads) {
+			if (q.texture().equals(Lens.TEXTURE)) continue; // nothing to film here
+			g.blit(q.texture(), Math.round(q.x() * Ui.S), Math.round(q.y() * Ui.S), Math.round((q.x() + q.w()) * Ui.S), Math.round((q.y() + q.h()) * Ui.S), q.u0(), q.u1(), q.v0(), q.v1());
+		}
+		if (Fx.snows(ui, false)) Fx.flakes(false, cw / (double) Ui.S, ch / (double) Ui.S, (fx, fy, size, alpha) -> {
+			int s = (int) Math.ceil(size * 2 * Ui.S), px = (int) (fx * Ui.S) - s / 2, py = (int) (fy * Ui.S) - s / 2;
+			if (px > 0 && py > 0 && px + s < cw && py + s < ch) g.blit(RenderPipelines.GUI_TEXTURED, Fx.dot(), px, py, 0, 0, s, s, 32, 32, 32, 32, alpha << 24 | 0xFFFFFF);
+		});
+		g.blit(ui.texture(), 0, 0, cw, ch, 0, 1, 0, 1);
+		g.pose().popMatrix();
 	}
 
 	/** Past the half of the turn, when the screen changes its shape. */
 	static boolean lying() {
-		return turn > 0.5F;
+		return laid;
 	}
 
-	/** The screen is dark for a moment while it changes. */
-	private static int light() {
-		float k = Math.min(1, Math.abs(turn - 0.5F) * 5);
-		int v = (int) (255 * (0.06F + 0.94F * k * k));
-		return 0xFF000000 | v << 16 | v << 8 | v;
-	}
+	private static boolean laid;
+	private static long upTo;
+
 
 	/** The camera can be held lower, to see the game over the phone and to film from there. */
 	static void lower(int steps) {
@@ -215,6 +273,10 @@ public final class PhoneView {
 		show = approach(show, wantsShow() ? 1 : 0, k);
 		if (!visible()) PhoneUi.turned = false; // back in the pocket
 		turn = approach(turn, PhoneUi.wide() ? 1 : 0, 1 - (float) Math.exp(-dt * 9));
+		long time = System.currentTimeMillis();
+		// a page that has not turned yet turns with the phone, as on a real one: better than a black screen
+		if (turn > 0.5F == laid) upTo = time + 1200;
+		else if (PhoneUi.app != PhoneUi.App.TUBE || Tube.turned(!laid) || time > upTo) laid = !laid;
 		if (!lowers()) lowTo = 0;
 		low = approach(low, lowTo, k);
 		// a shield, or food in the left hand: the phone goes down while it is used
@@ -387,7 +449,7 @@ public final class PhoneView {
 		float w = WIDTH / 2, h = HEIGHT / 2;
 		List<Ui.Quad> quads = ui.quads;
 		boolean lie = ui.shownWide();
-		int light = light();
+		int light = -1;
 		for (int i = 0; i < quads.size(); i++) {
 			Ui.Quad q = quads.get(i);
 			float z = 0.0015F + i * 0.0002F;
@@ -397,10 +459,26 @@ public final class PhoneView {
 			out.order(1 + i).submitCustomGeometry(pose, RenderTypes.text(q.texture()),
 					(m, v) -> screen(m, v, x0, y0, x1, y1, z, q.u0(), q.v0(), q.u1(), q.v1(), round, lie, light));
 		}
+		if (Fx.snows(ui, false)) snow(pose, out, false, lie, 0.0017F + quads.size() * 0.0002F, 1 + quads.size());
 		if (ui.texture() != null) {
 			float z = 0.002F + quads.size() * 0.0002F;
 			out.order(2 + quads.size()).submitCustomGeometry(pose, RenderTypes.text(ui.texture()), (m, v) -> screen(m, v, -w, h, w, -h, z, 0, 0, 1, 1, round, lie, light));
 		}
+		if (Fx.snows(ui, true)) snow(pose, out, true, lie, 0.0023F + quads.size() * 0.0002F, 3 + quads.size());
+	}
+
+	private static void snow(PoseStack pose, SubmitNodeCollector out, boolean over, boolean lie, float z, int order) {
+		float corner = Phones.now().fold() ? 0 : round(Phones.now()) - EDGE, unit = WIDTH / Ui.W;
+		out.order(order).submitCustomGeometry(pose, RenderTypes.text(Fx.dot()), (m, v) -> Fx.flakes(over, lie ? Ui.H : Ui.W, lie ? Ui.W : Ui.H, (fx, fy, size, alpha) -> {
+			float x = (float) (lie ? Ui.W / 2.0 - fy : fx - Ui.W / 2.0) * unit, y = (float) (Ui.H / 2.0 - (lie ? fx : fy)) * unit, s = (float) size * unit;
+			// a flake that would stick out of the glass is not there
+			if (Math.abs(y) + s > HEIGHT / 2 || Math.abs(x) + s > half(Math.abs(y) + s, corner)) return;
+			int color = alpha << 24 | 0xFFFFFF, full = LightTexture.FULL_BRIGHT;
+			v.addVertex(m, x - s, y - s, z).setColor(color).setUv(0, 1).setLight(full);
+			v.addVertex(m, x + s, y - s, z).setColor(color).setUv(1, 1).setLight(full);
+			v.addVertex(m, x + s, y + s, z).setColor(color).setUv(1, 0).setLight(full);
+			v.addVertex(m, x - s, y + s, z).setColor(color).setUv(0, 0).setLight(full);
+		}));
 	}
 
 	/** One picture in horizontal strips; near the top and the bottom they get narrower. */

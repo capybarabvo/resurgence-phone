@@ -131,7 +131,10 @@ public class Pilot implements ClientModInitializer {
 				mc.getSingleplayerServer().setUsesAuthentication(false);
 				say("lan " + ok);
 			}
-			case "join" -> ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(arg), new ServerData("t", arg, ServerData.Type.OTHER), false, null);
+			case "join" -> {
+				if (mc.level != null) mc.disconnectFromWorld(net.minecraft.network.chat.Component.empty());
+				ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(arg), new ServerData("t", arg, ServerData.Type.OTHER), false, null);
+			}
 			case "cmd" -> mc.player.connection.sendCommand(arg);
 			case "open" -> PhoneClient.open();
 			case "close" -> mc.screen.onClose();
@@ -207,7 +210,7 @@ public class Pilot implements ClientModInitializer {
 			case "enter" -> PhoneUi.enter();
 			case "peer" -> CallClient.parties.values().forEach(q -> {
 				try {
-					if (q.film().last != null) javax.imageio.ImageIO.write(q.film().last, "png", new java.io.File(arg + ".png"));
+					if (q.film().last() != null) javax.imageio.ImageIO.write(q.film().last(), "png", new java.io.File(arg + ".png"));
 				} catch (java.io.IOException e) {
 					say("ERROR " + e);
 				}
@@ -352,8 +355,22 @@ public class Pilot implements ClientModInitializer {
 			}
 			case "use" -> mc.options.keyUse.setDown(arg.equals("on"));
 			case "most" -> Tube.most = Integer.parseInt(arg);
+			case "volume" -> {
+				PhoneUi.volume(Integer.parseInt(arg));
+				say("volume " + Store.settings.media);
+			}
+			case "back" -> PhoneUi.back();
+			case "change" -> {
+				Account.startChange();
+				PhoneUi.go(PhoneUi.App.CODE);
+			}
+			case "lockeach" -> Store.settings.lockEach = arg.equals("on");
+			case "lock" -> PhoneUi.lock();
+			case "kind" -> Account.kind = Integer.parseInt(arg);
+			case "time" -> Strip.time(arg.split(" ")[0], Integer.parseInt(arg.split(" ")[1]));
+			case "seasons" -> Store.settings.seasons = arg.equals("on");
 			case "limit" -> mc.options.framerateLimit().set(Integer.parseInt(arg));
-			case "tube" -> say(arg + " tube=" + Tube.state + " wide=" + Tube.wide() + " covers=" + Tube.covers() + " size=" + Tube.PICTURE.w + "x" + Tube.PICTURE.h + " pictures=" + Tube.PICTURE.count + " typing=" + Tube.typing() + " at=" + System.currentTimeMillis());
+			case "tube" -> say(arg + " tube=" + Tube.state + " wide=" + Tube.wide() + " covers=" + Tube.covers() + " size=" + Tube.picture().w + "x" + Tube.picture().h + " pictures=" + Tube.pictures + " typing=" + Tube.typing() + " at=" + System.currentTimeMillis());
 			case "low" -> PhoneView.lower(Integer.parseInt(arg));
 			case "publish" -> say("publish " + Insta.publish(Store.photo(Store.album().getFirst()), arg, false));
 			case "like" -> Insta.like(Insta.feed.getFirst());

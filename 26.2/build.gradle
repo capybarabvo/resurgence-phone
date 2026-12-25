@@ -14,6 +14,7 @@ def names = [
 	'KeyBindingHelper.registerKeyBinding': 'KeyMappingHelper.registerKeyMapping',
 	'GuiGraphics': 'GuiGraphicsExtractor',
 	'g.drawString(font': 'g.text(font',
+	'ScreenEvents.afterRender': 'ScreenEvents.afterExtract',
 	'net.minecraft.client.renderer.LightTexture': 'net.minecraft.util.LightCoordsUtil',
 	'LightTexture.FULL_BRIGHT': 'LightCoordsUtil.FULL_BRIGHT',
 	'RenderTypes.entityCutoutNoCull': 'RenderTypes.entityCutout',

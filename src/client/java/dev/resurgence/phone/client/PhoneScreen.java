@@ -13,7 +13,7 @@ import org.lwjgl.glfw.GLFW;
 public final class PhoneScreen extends Screen {
 	/** Button that is held down to look around, or -1. */
 	private int held = -1;
-	private boolean turning;
+	private boolean turning, closed;
 	private final java.util.Set<Integer> down = new java.util.HashSet<>();
 	private double travel, fromX, fromY;
 
@@ -100,6 +100,7 @@ public final class PhoneScreen extends Screen {
 
 	@Override
 	public void removed() {
+		if (!closed) PhoneView.held = true; // the game put another screen here, as when a world is loading
 		letGo();
 		PhoneUi.ui.down = false;
 		PhoneUi.mouse(-50, -50);
@@ -127,8 +128,12 @@ public final class PhoneScreen extends Screen {
 		}
 		boolean again = !down.add(event.key());
 		// where only numbers are typed, or nothing, the key turns the phone; in a text it is a letter
-		if (PhoneClient.TURN.matches(event) && (!PhoneUi.typing() || PhoneUi.app == PhoneUi.App.DIAL || PhoneUi.app == PhoneUi.App.CODE)) {
+		if (PhoneClient.TURN.matches(event) && (!PhoneUi.typing() || PhoneUi.app == PhoneUi.App.DIAL || PhoneUi.app == PhoneUi.App.CODE && Account.kind == Account.PIN)) {
 			if (!again) PhoneUi.turn();
+			return true;
+		}
+		if (PhoneClient.LOUDER.matches(event) || PhoneClient.QUIETER.matches(event)) {
+			PhoneUi.volume(PhoneClient.LOUDER.matches(event) ? 10 : -10);
 			return true;
 		}
 		if (PhoneUi.key(event.key(), again)) return true;
@@ -165,6 +170,7 @@ public final class PhoneScreen extends Screen {
 
 	@Override
 	public void onClose() {
+		closed = true;
 		super.onClose();
 		PhoneUi.lock();
 	}

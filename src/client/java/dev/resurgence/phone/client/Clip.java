@@ -11,33 +11,36 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 
-/** A video made small enough to be posted: half of the pictures, smaller, and the sound as in the calls. */
+/** A video made small enough to be posted: half of the pictures, as large and clear as they fit, and the sound as in the calls. */
 final class Clip {
 	private Clip() {}
 
-	static final int MAX_SECONDS = 30, PART = 390_000, MAX_PARTS = 14;
+	/** Versions before 4.5.1 do not show a video of more than 14 pieces: only the ones that need them have more. */
+	static final int MAX_SECONDS = 30, PART = 390_000, FEW_PARTS = 14, MAX_PARTS = 28;
+	private static final int[] SIDES = {960, 800, 640, 480};
 	private static final int MAGIC = 0x52504331, EVERY = 2, SOUND = Voice.FRAME / 2 + 3;
 
 	static byte[] pack(Path video) throws IOException {
 		try (Film.Tape tape = Film.Tape.open(video)) {
 			int total = Math.min(tape.pictures().size(), MAX_SECONDS * Video.FPS);
-			List<BufferedImage> small = new ArrayList<>();
-			for (int i = 0; i < total; i += EVERY) small.add(Pictures.fit(Pictures.fromJpeg(tape.read(tape.pictures().get(i)), 2048), 360, 512));
+			int count = (total + EVERY - 1) / EVERY;
 			ByteArrayOutputStream pcm = new ByteArrayOutputStream();
 			if (tape.sounds().size() >= total) for (int i = 0; i < total; i++) pcm.write(tape.read(tape.sounds().get(i)));
 			byte[] raw = pcm.toByteArray();
 			int packets = raw.length / 2 / Voice.FRAME;
-			for (float quality = 0.6F; quality > 0.1F; quality -= 0.12F) {
+			long few = (long) PART * FEW_PARTS - packets * SOUND - 12, many = (long) PART * MAX_PARTS - packets * SOUND - 12;
+			for (float[] way : ways(tape, count, few, many)) {
 				ByteArrayOutputStream all = new ByteArrayOutputStream();
 				DataOutputStream out = new DataOutputStream(all);
 				out.writeInt(MAGIC);
-				out.writeInt(small.size());
+				out.writeInt(count);
 				out.writeInt(packets);
-				for (BufferedImage img : small) {
-					byte[] jpeg = Pictures.toJpeg(img, quality);
+				for (int i = 0; i < count && all.size() <= many; i++) {
+					byte[] jpeg = Pictures.toJpeg(picture(tape, i, (int) way[0]), way[1], true);
 					out.writeInt(jpeg.length);
 					out.write(jpeg);
 				}
+				if (all.size() > many) continue;
 				for (int p = 0; p < packets; p++) {
 					short[] one = new short[Voice.FRAME];
 					for (int i = 0, at = p * Voice.FRAME * 2; i < one.length; i++, at += 2) one[i] = (short) (raw[at] & 0xFF | raw[at + 1] << 8);
@@ -47,6 +50,34 @@ final class Clip {
 			}
 		}
 		throw new IOException("The video is too heavy");
+	}
+
+	private static BufferedImage picture(Film.Tape tape, int i, int side) throws IOException {
+		return Pictures.fit(Pictures.fromJpeg(tape.read(tape.pictures().get(i * EVERY)), 2048), side, side);
+	}
+
+	/** Sizes and qualities to try, the best first, from the weight of a few pictures of the video. */
+	private static List<float[]> ways(Film.Tape tape, int count, long few, long many) throws IOException {
+		List<float[]> out = new ArrayList<>();
+		int tries = Math.min(count, 10);
+		for (long room : new long[] {few, many}) {
+			for (int side : SIDES) {
+				List<BufferedImage> some = new ArrayList<>();
+				for (int i = 0; i < tries; i++) some.add(picture(tape, i * count / tries, side));
+				for (float quality = 0.85F; quality > 0.58F; quality -= 0.09F) {
+					long weight = 0;
+					for (BufferedImage img : some) weight += Pictures.toJpeg(img, quality, true).length + 4;
+					if (weight * count / tries * 1.06 > room) continue;
+					out.add(new float[] {side, quality});
+					break;
+				}
+				// small and heavy: better more pieces and a clear picture
+				if (!out.isEmpty() || room == few && side <= 800) break;
+			}
+			if (!out.isEmpty()) break;
+		}
+		for (float quality = 0.5F; quality > 0.1F; quality -= 0.12F) out.add(new float[] {480, quality});
+		return out;
 	}
 
 	/** Back to a file that {@link Film} plays. The data comes from another player. */

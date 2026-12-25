@@ -271,7 +271,7 @@ final class Insta {
 
 	private static boolean publish(BufferedImage image, String caption, boolean story, List<String> parts) {
 		try {
-			BufferedImage small = Pictures.fit(image, 480, 640);
+			BufferedImage small = Pictures.fit(image, 960, 960);
 			byte[] jpeg = Pictures.toJpeg(small, 0.85F);
 			if (jpeg.length > 380_000) jpeg = Pictures.toJpeg(small, 0.4F);
 			if (jpeg.length > 400_000) return false;

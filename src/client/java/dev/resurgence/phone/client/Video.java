@@ -253,7 +253,7 @@ final class Video {
 
 	private static void write(Take t) {
 		Path file = Store.videoDir().resolve(t.name);
-		float quality = new float[] {0.5F, 0.62F, 0.72F}[Math.clamp(Store.settings.quality, 0, 2)];
+		float quality = new float[] {0.65F, 0.75F, 0.82F}[Math.clamp(Store.settings.quality, 0, 2)];
 		BufferedImage first = null;
 		int count = 0;
 		try (Avi avi = new Avi(file, t.w, t.h, t.sound)) {
