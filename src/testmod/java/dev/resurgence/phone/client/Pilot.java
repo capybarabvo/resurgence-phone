@@ -70,7 +70,7 @@ public class Pilot implements ClientModInitializer {
 	}
 
 	private static java.util.UUID friend() {
-		return java.util.UUID.fromString(Store.book.contacts.keySet().iterator().next());
+		return Store.book.contacts.keySet().stream().map(java.util.UUID::fromString).min(java.util.Comparator.comparing(id -> !Link.online(id))).orElseThrow();
 	}
 
 	private static String file(String name) {
@@ -451,6 +451,15 @@ public class Pilot implements ClientModInitializer {
 			case "loss" -> Link.testLoss = Double.parseDouble(arg);
 			case "chat" -> PhoneUi.chat(friend());
 			case "msg" -> PhoneUi.post(friend(), arg, "");
+			case "gif" -> Gif.bring(Path.of(arg));
+			case "giflink" -> Gif.paste(arg);
+			case "oldphone" -> Store.contact(friend()).phone = Integer.parseInt(arg);
+			case "gifpost" -> PhoneUi.post(friend(), "", Gif.all().getFirst());
+			case "ggif" -> PhoneUi.post(group(), "", Gif.all().getFirst());
+			case "chips" -> GamesUi.jack = new Solo.Jack(Integer.parseInt(arg), new java.util.Random(1));
+			case "screens" -> say(arg + " sent=" + Screens.sent + " bytes=" + Screens.bytes + " shown=" + Screens.shown + " gifs=" + Gif.all().size() + " moved=" + Gif.moved + " secret=" + PhoneUi.secret() + " glass="
+					+ mc.level.players().stream().filter(p -> p != mc.player).map(p -> "" + Screens.of(p.getUUID())).toList() + " fps=" + mc.getFps() + " at=" + System.currentTimeMillis());
+			case "seen" -> Store.settings.showScreen = arg.equals("on");
 			case "photo" -> PhoneUi.post(friend(), "", Store.album().getFirst());
 			case "dial" -> CallClient.dial(friend(), arg.equals("video"));
 			case "accept" -> CallClient.accept();

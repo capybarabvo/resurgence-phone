@@ -112,6 +112,16 @@ public final class PhoneScreen extends Screen {
 		return true;
 	}
 
+	/** A GIF dropped on the window while a conversation is open. */
+	@Override
+	public void onFilesDrop(java.util.List<java.nio.file.Path> files) {
+		if (PhoneUi.app != PhoneUi.App.CHAT && PhoneUi.app != PhoneUi.App.GIFS) return;
+		files.stream().filter(f -> f.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".gif")).findFirst().ifPresent(f -> {
+			PhoneUi.go(PhoneUi.App.GIFS);
+			Gif.bring(f);
+		});
+	}
+
 	@Override
 	public boolean charTyped(CharacterEvent event) {
 		if (!PhoneUi.typing()) return false;

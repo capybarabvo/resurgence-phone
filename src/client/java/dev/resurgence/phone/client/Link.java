@@ -46,6 +46,7 @@ final class Link {
 		void online(UUID friend, boolean online);
 		void message(UUID friend, byte[] data);
 		void video(UUID friend, byte[] jpeg);
+		void screen(UUID friend, byte[] data);
 		void audio(UUID friend, int seq, byte[] data);
 		void places(UUID friend, List<String> addresses);
 	}
@@ -55,7 +56,7 @@ final class Link {
 
 	private static final String PREFIX = "ECHO1-", SAFE = "RP2-";
 	private static final int HELLO = 1, DATA = 2, HEAD = 18, PART = 1100, WINDOW = 48, MAX_MESSAGE = 400_000;
-	private static final int PING = 1, PONG = 2, PIECE = 3, ACK = 4, VIDEO = 5, AUDIO = 6, REPORT = 7, BYE = 8, AUDIOS = 9;
+	private static final int PING = 1, PONG = 2, PIECE = 3, ACK = 4, VIDEO = 5, AUDIO = 6, REPORT = 7, BYE = 8, AUDIOS = 9, SCREEN = 10;
 	private static final byte MAGIC = (byte) 0xEC;
 	private static final long SILENCE = 15_000;
 	private static final String[][] STUN = {{"stun.cloudflare.com", "3478"}, {"stun.l.google.com", "19302"}};
@@ -67,6 +68,30 @@ final class Link {
 	private static final class Piece {
 		byte[] body;
 		long sent;
+	}
+
+	/** Pictures that come in pieces; one that lacks a piece is left for the next. */
+	private static final class Frames {
+		int out, in = -1, got;
+		byte[][] parts;
+
+		/** The whole picture when this was its last piece, or null. */
+		byte[] take(ByteBuffer b, byte[] body) {
+			if (body.length < 8) return null;
+			int frame = b.getInt(), i = b.get(), total = b.get();
+			if (total < 1 || total > 100 || i < 0 || i >= total || in >= 0 && frame < in) return null;
+			if (frame != in || parts == null || parts.length != total) {
+				in = frame;
+				parts = new byte[total][];
+				got = 0;
+			}
+			if (parts[i] != null) return null;
+			parts[i] = Arrays.copyOfRange(body, 7, body.length);
+			if (++got < total) return null;
+			ByteArrayOutputStream all = new ByteArrayOutputStream();
+			for (byte[] part : parts) all.writeBytes(part);
+			return all.toByteArray();
+		}
 	}
 
 	private static final class Peer {
@@ -95,10 +120,10 @@ final class Link {
 		ByteArrayOutputStream building = new ByteArrayOutputStream();
 		boolean ackDue;
 		// video
-		int frameOut, frameIn = -1, frameParts, framesWhole, framesReported, reportFrame;
+		Frames video = new Frames(), screen = new Frames();
+		int framesWhole, framesReported, reportFrame;
 		long lastReport;
 		volatile int pressure;
-		byte[][] parts;
 
 		Peer(byte[] key) throws GeneralSecurityException {
 			this.key = key;
@@ -271,14 +296,24 @@ final class Link {
 
 	static void video(UUID friend, byte[] jpeg) {
 		Peer p = PEERS.get(friend);
-		if (p == null || jpeg.length > PART * 100) return;
+		if (p != null) frame(p, VIDEO, jpeg);
+	}
+
+	/** The screen of the phone, for a friend who is near. */
+	static void screen(UUID friend, byte[] data) {
+		Peer p = PEERS.get(friend);
+		if (p != null) frame(p, SCREEN, data);
+	}
+
+	private static void frame(Peer p, int type, byte[] jpeg) {
+		if (jpeg.length > PART * 100) return;
 		TASKS.add(() -> {
 			boolean bridge = p.addr == BRIDGE;
-			int part = bridge ? BRIDGE_PART : PART, total = (jpeg.length + part - 1) / part, frame = p.frameOut++;
+			int part = bridge ? BRIDGE_PART : PART, total = (jpeg.length + part - 1) / part, frame = (type == VIDEO ? p.video : p.screen).out++;
 			if (bridge && Bridge.waiting() > 20) return; // counts as lost, so the video slows down
 			for (int i = 0; i < total; i++) {
 				int n = Math.min(part, jpeg.length - i * part);
-				secure(p, ByteBuffer.allocate(7 + n).put((byte) VIDEO).putInt(frame).put((byte) i).put((byte) total).put(jpeg, i * part, n).array());
+				secure(p, ByteBuffer.allocate(7 + n).put((byte) type).putInt(frame).put((byte) i).put((byte) total).put(jpeg, i * part, n).array());
 			}
 		});
 	}
@@ -481,7 +516,7 @@ final class Link {
 		}
 		if (p.framesWhole > 0 && t - p.lastReport > 2000) {
 			p.lastReport = t;
-			secure(p, ByteBuffer.allocate(9).put((byte) REPORT).putInt(p.frameIn).putInt(p.framesWhole).array());
+			secure(p, ByteBuffer.allocate(9).put((byte) REPORT).putInt(p.video.in).putInt(p.framesWhole).array());
 		}
 		// fill the window, then repeat what was not confirmed
 		while (p.flying.size() < WINDOW && (p.current != null || !p.waiting.isEmpty())) {
@@ -594,8 +629,9 @@ final class Link {
 			p.current = null;
 			p.nextSeq = p.wanted = 0;
 			p.building = new ByteArrayOutputStream();
-			p.frameIn = -1;
-			p.framesWhole = p.framesReported = p.reportFrame = p.frameOut = p.pressure = 0;
+			p.video = new Frames();
+			p.screen = new Frames();
+			p.framesWhole = p.framesReported = p.reportFrame = p.pressure = 0;
 			if (p.online) {
 				p.online = false;
 				listener.online(p.id, false);
@@ -682,22 +718,14 @@ final class Link {
 				p.flying.keySet().removeIf(s -> s - until < 0 || s - until > 0 && s - until <= 64 && (bits >>> (s - until - 1) & 1) != 0);
 			}
 			case VIDEO -> {
-				if (body.length < 8) return;
-				int frame = b.getInt(), i = b.get(), total = b.get();
-				if (total < 1 || total > 100 || i < 0 || i >= total || p.frameIn >= 0 && frame < p.frameIn) return;
-				if (frame != p.frameIn || p.parts == null || p.parts.length != total) {
-					p.frameIn = frame;
-					p.parts = new byte[total][];
-					p.frameParts = 0;
-				}
-				if (p.parts[i] != null) return;
-				p.parts[i] = Arrays.copyOfRange(body, 7, body.length);
-				if (++p.frameParts == total) {
-					ByteArrayOutputStream all = new ByteArrayOutputStream();
-					for (byte[] part : p.parts) all.writeBytes(part);
-					p.framesWhole++;
-					listener.video(p.id, all.toByteArray());
-				}
+				byte[] whole = p.video.take(b, body);
+				if (whole == null) return;
+				p.framesWhole++;
+				listener.video(p.id, whole);
+			}
+			case SCREEN -> {
+				byte[] whole = p.screen.take(b, body);
+				if (whole != null) listener.screen(p.id, whole);
 			}
 			case AUDIO -> {
 				if (body.length > 5) listener.audio(p.id, b.getInt(), Arrays.copyOfRange(body, 5, body.length));

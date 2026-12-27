@@ -768,7 +768,7 @@ final class Solo {
 
 	/** The rules of the casinos: six decks, the bank stands on 17, blackjack pays 3 to 2, pairs can be split, insurance against an ace. */
 	static final class Jack {
-		static final int START = 1000, DECKS = 6, HANDS = 4;
+		static final int START = 1000, MOST = 99_999_999, DECKS = 6, HANDS = 4;
 
 		/** The cards of the player; more than one after a split. */
 		static final class Hand {
@@ -950,7 +950,7 @@ final class Solo {
 			}
 			if (theirs) back += insurance * 3;
 			won = back - spent;
-			chips += back;
+			chips = Math.min(MOST, chips + back);
 			playing = false;
 		}
 	}

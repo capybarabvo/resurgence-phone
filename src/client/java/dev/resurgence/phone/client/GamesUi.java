@@ -1713,8 +1713,11 @@ final class GamesUi {
 			ui.center(s, 80, 122.4, 3, WHITE);
 		}
 		beside(241, 52);
-		ui.text(tr("jack.chips", jack.chips), 12, 241, 2.6, INK);
-		ui.right(tr("jack.bet", jack.playing ? jack.bets() : Math.min(bet, jack.chips)), 148, 241, 2.6, accent());
+		double size = jack.chips < 100_000 ? 2.6 : 2;
+		boolean raised = !jack.playing && jack.chips >= 10 && bet > 10;
+		ui.text(tr("jack.chips", jack.chips), 12, 241, size, INK);
+		ui.right(tr("jack.bet", jack.playing ? jack.bets() : Math.min(bet, jack.chips)) + (raised ? "  ×" : ""), 148, 241, size, accent());
+		if (raised && ui.clicked(82, 237, 70, 14)) bet = 10;
 		if (jack.asking) {
 			ui.center(tr("jack.insurance", jack.hand().bet / 2), 80, 254, 2.2, INK);
 			if (button(tr("jack.yes"), 44, 276, 62, GREEN)) jack.insure(true);
@@ -1742,13 +1745,16 @@ final class GamesUi {
 			return;
 		}
 		bet = Math.clamp(bet, 10, jack.chips);
-		int[] chips = {10, 50, 100, 500};
+		// the more one has, the larger the chips
+		int unit = 1;
+		while (jack.chips / unit >= 10_000) unit *= 10;
+		int[] chips = {10 * unit, 50 * unit, 100 * unit, 500 * unit};
 		for (int i = 0; i < 4; i++) {
 			double cx = 19 + i * 24;
 			ui.disc(cx, 273, 10.5, new int[] {0xFF3D7DF6, 0xFFC93A3A, 0xFF2B2D33, 0xFF7C4DE0}[i]);
 			ui.ring(cx, 273, 8, 1, 0x90FFFFFF);
-			ui.center("" + chips[i], cx, 270.6, 2, WHITE);
-			if (ui.clicked(cx - 11, 262, 22, 22)) bet = chips[i] == bet ? Math.min(jack.chips, bet * 2) : Math.min(jack.chips, chips[i]);
+			ui.center(chips[i] < 1000 ? "" + chips[i] : chips[i] < 1_000_000 ? chips[i] / 1000 + "K" : chips[i] / 1_000_000 + "M", cx, 270.6, 2, WHITE);
+			if (ui.clicked(cx - 11, 262, 22, 22)) bet = Math.min(jack.chips, bet + chips[i]);
 		}
 		if (button(tr("jack.deal"), 130, 273, 44, GREEN)) {
 			jack.deal(bet);

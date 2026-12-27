@@ -522,5 +522,15 @@
   "resurgence_phone.music.how": "In CrafTunes choose the PC among the devices",
   "resurgence_phone.tube.window": "Go on in a window",
   "resurgence_phone.tube.watching": "The video goes on in the window. Close it to come back here.",
-  "resurgence_phone.tube.back": "Close the window"
+  "resurgence_phone.tube.back": "Close the window",
+  "resurgence_phone.set.screen": "Screen seen by friends",
+  "resurgence_phone.screen.on": "Yes, but nothing private",
+  "resurgence_phone.screen.off": "No, they see it black",
+  "resurgence_phone.gif.file": "From the PC",
+  "resurgence_phone.gif.paste": "Paste link",
+  "resurgence_phone.gif.none": "Choose a GIF from the PC, paste the link of a GIF or drop the file on the game",
+  "resurgence_phone.gif.wait": "Preparing the GIF...",
+  "resurgence_phone.gif.ready": "GIF ready: tap it to send it",
+  "resurgence_phone.gif.bad": "The GIF cannot be read",
+  "resurgence_phone.gif.link": "First copy the link of a GIF"
 }

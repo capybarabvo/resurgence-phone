@@ -2,7 +2,7 @@
 
 Uno smartphone per **Minecraft 1.21.11 e 26.2 (Fabric)**, solo lato client: il server di gioco non deve installare nulla e non riceve niente.
 
-- Chiamate, videochiamate e messaggi tra amici, anche di gruppo e su server diversi; in chiamata si può silenziare ogni persona
+- Chiamate, videochiamate e messaggi tra amici, anche di gruppo e su server diversi; in chiamata si può silenziare ogni persona; GIF nei messaggi; gli amici vicini vedono lo schermo del telefono in mano, tranne le cose private
 - Amici da cercare per nome Minecraft o con un codice senza indirizzo IP, con richiesta da accettare
 - Un codice (PIN, password o parola) protegge il telefono di ogni account; i dati restano cambiando modpack
 - Telefono nella mano sinistra mentre si gioca e mentre Minecraft carica, in verticale o in orizzontale (tasto H), foto, selfie e video

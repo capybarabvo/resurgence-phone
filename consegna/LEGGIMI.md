@@ -1,12 +1,12 @@
-# Resurgence Phone 5.0.0 · Minecraft Fabric
+# Resurgence Phone 5.1.0 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-5.0.0.jar` | 21 |
-| 26.2 | `resurgence-phone-5.0.0+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-5.1.0.jar` | 21 |
+| 26.2 | `resurgence-phone-5.1.0+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 
@@ -53,6 +53,16 @@ Amici, messaggi, foto, video, record e impostazioni stanno nella cartella `.resu
 
 ## Scudo
 Con uno scudo nella mano sinistra, da fuori si vedono sia lo scudo al suo posto sia il telefono in mano. Quando alzi lo scudo il telefono si toglie e finisce alla cintura. Vale anche per gli amici con la mod, se siete collegati.
+
+## Schermo visto dagli amici
+Gli amici vicini (entro 24 blocchi) vedono sul telefono che hai in mano quello che stai usando: app, giochi, video, fotocamera. Serve che siate amici nel telefono e che abbiate tutti e due la 5.1.0 o una versione più nuova. Gli altri vedono lo schermo nero.
+
+- Messaggi, notifiche, contatti, chiamate, codice, album, impostazioni, AI, browser e tutto ciò che scrivi restano coperti da un lucchetto. Di quelle schermate non parte nessuna immagine.
+- Lo sfondo, la miniatura dell'ultima foto nella fotocamera e quello che apri in CrafTube, CrafTunes e Instacraft si vedono.
+- Si spegne in **Impostazioni → Schermo visto dagli amici**. Il server di gioco non riceve niente.
+
+## GIF
+In una conversazione premi **GIF**: scegli un file dal PC, incolla il link di una GIF oppure trascina il file sul gioco. Poi toccala per mandarla. Quelle mandate e ricevute restano nell'elenco. Chi ha una versione prima della 5.1.0 vede solo la prima immagine.
 
 ## Modelli e colori
 In **Impostazioni → Colore telefono** cambi il colore del retro e del bordo. Lo vedono anche gli amici collegati.

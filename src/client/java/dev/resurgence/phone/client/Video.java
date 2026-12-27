@@ -155,7 +155,7 @@ final class Video {
 		}
 		int slot = slotNow(t);
 		if (t.screen) {
-			long stamp = Mirror.stamp();
+			long stamp = Mirror.stamp(40);
 			if (slot <= t.slot || stamp == seenPass || t.waiting.get() > 2 || !PhoneView.visible()) return;
 			t.waiting.incrementAndGet(); // before the picture is made: one at a time is enough work
 			if (!Mirror.read(t.w, t.h, image -> t.shots.add(new Shot(slot, null, image)))) {

@@ -522,5 +522,15 @@
   "resurgence_phone.music.how": "In CrafTunes scegli il PC tra i dispositivi",
   "resurgence_phone.tube.window": "Continua in una finestra",
   "resurgence_phone.tube.watching": "Il video continua nella finestra. Quando la chiudi si torna qui.",
-  "resurgence_phone.tube.back": "Chiudi la finestra"
+  "resurgence_phone.tube.back": "Chiudi la finestra",
+  "resurgence_phone.set.screen": "Schermo visto dagli amici",
+  "resurgence_phone.screen.on": "Sì, tranne le cose private",
+  "resurgence_phone.screen.off": "No, lo vedono nero",
+  "resurgence_phone.gif.file": "Dal PC",
+  "resurgence_phone.gif.paste": "Incolla link",
+  "resurgence_phone.gif.none": "Scegli una GIF dal PC, incolla il link di una GIF o trascina il file sul gioco",
+  "resurgence_phone.gif.wait": "Preparo la GIF...",
+  "resurgence_phone.gif.ready": "GIF pronta: toccala per mandarla",
+  "resurgence_phone.gif.bad": "GIF non leggibile",
+  "resurgence_phone.gif.link": "Copia prima il link di una GIF"
 }

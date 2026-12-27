@@ -21,7 +21,7 @@ import net.minecraft.world.entity.player.PlayerSkin;
 public final class PhoneUi {
 	private PhoneUi() {}
 
-	enum App { LOCK, HOME, CALLS, CONTACTS, MESSAGES, CHAT, CAMERA, ALBUM, PHOTO, SEND, CLOCK, SETTINGS, CALL, ADD, INSTA, IPOST, ICOMMENTS, IPROFILE, SHADE, DIAL, GAMES, GAME, DUELS, BOARD, RANK, FILM, GROUP, GATHER, AUDIO, UPDATE, MODEL, COLOR, TUBE, CODE, IREELS, ISEARCH, IACTIVITY, ISTORY, ADMIN, FONT, TUNES, WEB, AI, VOICE }
+	enum App { LOCK, HOME, CALLS, CONTACTS, MESSAGES, CHAT, CAMERA, ALBUM, PHOTO, SEND, CLOCK, SETTINGS, CALL, ADD, INSTA, IPOST, ICOMMENTS, IPROFILE, SHADE, DIAL, GAMES, GAME, DUELS, BOARD, RANK, FILM, GROUP, GATHER, AUDIO, UPDATE, MODEL, COLOR, TUBE, CODE, IREELS, ISEARCH, IACTIVITY, ISTORY, ADMIN, FONT, TUNES, WEB, AI, VOICE, GIFS }
 
 	private record Person(UUID id, String name, boolean online) {}
 	/** Ref is the match a notification of the games is about. */
@@ -209,17 +209,21 @@ public final class PhoneUi {
 			scroll = 0;
 		} else {
 			g.unread++;
-			String shown = m.photo.isEmpty() ? m.text : tr("a_photo");
+			String shown = shown(m);
 			note(new Note("people", 0xFF8E6BE8, g.name, Store.nameOf(UUID.fromString(m.from)) + ": " + shown, App.CHAT, null, "group:" + g.id));
 		}
 		CallClient.play(SoundEvents.SCULK_CLICKING, 1.3F);
 		dirty();
 	}
 
+	private static String shown(Store.Message m) {
+		return m.photo.isEmpty() ? m.text : Gif.is(m.photo) ? "GIF" : tr("a_photo");
+	}
+
 	private static void picture(Store.Message m, byte[] jpeg) {
 		if (jpeg.length == 0) return;
 		try {
-			m.photo = Store.savePhoto(Pictures.fromJpeg(jpeg, 1024), "in_", 0.85F);
+			m.photo = Gif.is(jpeg) ? Gif.save(jpeg) : Store.savePhoto(Pictures.fromJpeg(jpeg, 1024), "in_", 0.85F);
 		} catch (IOException e) {
 			m.text = tr("photo_broken");
 		}
@@ -228,7 +232,7 @@ public final class PhoneUi {
 	static void onMessage(UUID from, Store.Contact c, Store.Message m, byte[] jpeg) {
 		picture(m, jpeg);
 		Store.addMessage(c.messages, m);
-		String shown = m.photo.isEmpty() ? m.text : tr("a_photo");
+		String shown = shown(m);
 		if (PhoneView.open() && app == App.CHAT && from.equals(chatWith)) {
 			Fx.word(m.text);
 			scroll = 0;
@@ -501,7 +505,7 @@ public final class PhoneUi {
 			case CHAT -> go(App.MESSAGES);
 			case PHOTO -> go(photoBack);
 			case FILM -> go(App.ALBUM);
-			case GROUP -> go(App.CHAT);
+			case GROUP, GIFS -> go(App.CHAT);
 			case GATHER -> go(gatherMore ? App.GROUP : App.MESSAGES);
 			case SEND -> go(App.PHOTO);
 			case ADD -> go(App.CONTACTS);
@@ -676,8 +680,21 @@ public final class PhoneUi {
 		}
 	}
 
+	/** What the others must not see on the phone in the hand: everything, except what is known to be harmless. */
+	static boolean secret() {
+		if (banner != null) return true; // a message
+		return switch (app) {
+			case HOME, CLOCK, CAMERA, GAMES, GAME, BOARD, INSTA, IREELS, IPROFILE, ISTORY, MODEL, COLOR, FONT -> false;
+			case LOCK -> !notes.isEmpty();
+			case TUBE -> Tube.state == Tube.State.SIGNING || Tube.typing();
+			case TUNES -> Tunes.PAGE.state == Page.State.SIGNING || Tunes.PAGE.typing();
+			default -> true;
+		};
+	}
+
 	private static void paint() {
 		look();
+		boolean before = secret();
 		ui.begin(PhoneView.lying());
 		wallpaper();
 		// the notification lies above the app, so it gets the click first
@@ -723,6 +740,7 @@ public final class PhoneUi {
 			case WEB -> Craftware.draw();
 			case AI -> Ai.draw();
 			case VOICE -> Ai.voiceScreen();
+			case GIFS -> gifs();
 			case CODE -> code();
 			case IREELS -> InstaUi.reels();
 			case ISEARCH -> InstaUi.search();
@@ -755,6 +773,7 @@ public final class PhoneUi {
 		Island.draw();
 		ui.corners(Phones.now().corner(), 0xFF080809);
 		if (hit != null) follow(hit);
+		ui.hide = before || secret();
 		ui.end();
 	}
 
@@ -1676,7 +1695,7 @@ public final class PhoneUi {
 				String last = tr("write_first");
 				if (!t.messages().isEmpty()) {
 					Store.Message m = t.messages().getLast();
-					last = m.photo.isEmpty() ? m.text : tr("a_photo");
+					last = shown(m);
 					if (m.from != null) last = Store.nameOf(UUID.fromString(m.from)) + ": " + last;
 					ui.right(when(m.time), 153, y + 9, 2, DIM);
 				}
@@ -1872,10 +1891,16 @@ public final class PhoneUi {
 		}
 		ui.round(27, line - 8, r + 106, 16, 8, FIELD);
 		String shown = input.toString();
-		while (ui.width(shown, 2) > r + 94) shown = shown.substring(shown.offsetByCodePoints(0, 1));
+		while (ui.width(shown, 2) > r + 76) shown = shown.substring(shown.offsetByCodePoints(0, 1));
 		boolean blink = System.currentTimeMillis() / 500 % 2 == 0;
 		ui.text(shown.isEmpty() ? tr("write") : shown, 33, line - 3, 2, shown.isEmpty() ? DIM : INK);
 		if (blink) ui.rect(33 + (shown.isEmpty() ? 0 : ui.width(shown, 2)), line - 4, 0.7, 7, accent());
+		ui.center("GIF", r + 122, line - 3, 2, accent());
+		if (ui.clicked(r + 113, line - 8, 20, 16)) {
+			scroll = 0;
+			go(App.GIFS);
+			return;
+		}
 		if (ui.roundButton("send", r + 146, line, 10, accent(), WHITE)) sendText();
 	}
 
@@ -1885,7 +1910,7 @@ public final class PhoneUi {
 	}
 
 	static double height(Store.Message m) {
-		return (m.photo.isEmpty() ? 0 : 82) + (m.text.isEmpty() ? 0 : ui.wrap(m.text, words(), 2).size() * 8 + 8) + (m.from == null ? 11 : 20);
+		return (m.photo.isEmpty() ? 0 : Gif.is(m.photo) ? Gif.size(m.photo, 100, 80)[1] + 2 : 82) + (m.text.isEmpty() ? 0 : ui.wrap(m.text, words(), 2).size() * 8 + 8) + (m.from == null ? 11 : 20);
 	}
 
 	static void bubble(Store.Message m, double y, double h) {
@@ -1896,7 +1921,13 @@ public final class PhoneUi {
 			ui.text(ui.trim(Store.nameOf(UUID.fromString(m.from)), 120, 2), 9, y, 2, accent());
 			y += 9;
 		}
-		if (!m.photo.isEmpty()) {
+		if (Gif.is(m.photo)) {
+			double[] s = Gif.size(m.photo, 100, 80);
+			double x = m.mine ? ui.w - 8 - s[0] : 8;
+			ui.round(x - 1, y - 1, s[0] + 2, s[1] + 2, 3, m.mine ? accent() : FIELD);
+			Gif.draw(ui, m.photo, x, y, s[0], s[1]);
+			y += s[1] + 2;
+		} else if (!m.photo.isEmpty()) {
 			double x = m.mine ? ui.w - 68 : 8;
 			BufferedImage img = Store.photo(m.photo);
 			ui.round(x - 1, y - 1, 62, 82, 3, m.mine ? accent() : FIELD);
@@ -2147,6 +2178,36 @@ public final class PhoneUi {
 		}
 	}
 
+	/** The GIFs of this phone, and two ways to bring others in. */
+	static void gifs() {
+		title("GIF", true);
+		double half = ui.w / 2;
+		if (Gif.busy) ui.center(tr("gif.wait"), half, 50, 2.2, DIM);
+		else if (button(tr("gif.file"), half - 37, 53, 68, accent())) Gif.choose();
+		else if (button(tr("gif.paste"), half + 37, 53, 68, FIELD)) Gif.paste(Minecraft.getInstance().keyboardHandler.getClipboard());
+		List<String> all = List.copyOf(Gif.all());
+		if (all.isEmpty()) {
+			double y = ui.lie ? 90 : 130;
+			for (String s : ui.wrap(tr("gif.none"), 130, 2.2)) ui.center(s, half, y += 10, 2.2, DIM);
+			return;
+		}
+		int cols = ui.lie ? 4 : 2;
+		double y0 = list(66, 298, (all.size() + cols - 1) / cols * 77 + 4);
+		for (int i = 0; i < all.size(); i++) {
+			double x = 5 + i % cols * 76, y = y0 + 3 + i / cols * 77;
+			if (y < -10 || y > 298) continue;
+			double[] s = Gif.size(all.get(i), 70, 70);
+			ui.round(x, y, 74, 74, 5, ui.hover(x, y, 74, 74) ? HOVER : PANEL);
+			Gif.draw(ui, all.get(i), x + 37 - s[0] / 2, y + 37 - s[1] / 2, s[0], s[1]);
+			if (y + 74 > 66 && ui.clicked(x, Math.max(66, y), 74, 74 + Math.min(0, y - 66))) {
+				ui.unclip();
+				go(App.CHAT);
+				say("", all.get(i));
+				return;
+			}
+		}
+	}
+
 	static void photoScreen() {
 		title(tr("photo"), true);
 		BufferedImage img = Store.photo(photo);
@@ -2330,6 +2391,10 @@ public final class PhoneUi {
 			return;
 		}
 		if (row(18, "rec", GREEN, "music", tr(s.musicPc ? "music.pc" : "music.phone"))) Tunes.swap();
+		if (row(19, "share", 0xFF2BA7A0, "screen", tr(s.showScreen ? "screen.on" : "screen.off"))) {
+			s.showScreen = !s.showScreen;
+			changed = true;
+		}
 		if (row(15, "lock", 0xFF5E8BA8, "lockeach", tr(s.lockEach ? "lock.each" : "lock.once"))) {
 			s.lockEach = !s.lockEach;
 			changed = true;
@@ -2358,7 +2423,7 @@ public final class PhoneUi {
 		}
 	}
 
-	private static final int ROWS = 19;
+	private static final int ROWS = 20;
 	private static int taps;
 	private static final String VERSION = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(dev.resurgence.phone.ResurgencePhone.ID)
 			.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("");

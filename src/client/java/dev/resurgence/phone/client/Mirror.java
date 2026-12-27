@@ -26,14 +26,14 @@ final class Mirror {
 
 	private record Piece(Ui.Quad at, BufferedImage picture) {}
 
-	/** Another number means that the screen shows something else. */
-	static long stamp() {
+	/** Another number means that the screen shows something else; snow that falls counts once every so many milliseconds. */
+	static long stamp(int snow) {
 		long s = PhoneUi.MAIN.count * 31;
 		for (Ui.Quad q : PhoneUi.MAIN.quads) {
 			Moving m = Moving.of(q.texture());
 			s += m != null ? m.count : q.texture().equals(Lens.TEXTURE) ? Lens.passCount : 0;
 		}
-		return Fx.snows(PhoneUi.MAIN, false) || Fx.snows(PhoneUi.MAIN, true) ? s + System.currentTimeMillis() / 40 : s;
+		return Fx.snows(PhoneUi.MAIN, false) || Fx.snows(PhoneUi.MAIN, true) ? s + System.currentTimeMillis() / snow : s;
 	}
 
 	/** The picture comes on another thread. False when it cannot now. */

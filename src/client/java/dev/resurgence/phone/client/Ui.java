@@ -48,7 +48,7 @@ final class Ui {
 	}
 
 	/** A drawing: what is behind it, and if it differs from the one before. */
-	private record Frame(Canvas canvas, List<Quad> quads, boolean snow, boolean changed) {}
+	private record Frame(Canvas canvas, List<Quad> quads, boolean snow, boolean changed, boolean secret) {}
 
 	private static final ExecutorService PAINTER = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "Resurgence Phone screen");
@@ -72,6 +72,8 @@ final class Ui {
 	boolean snow;
 	private List<Quad> building = new ArrayList<>();
 	private boolean snowing;
+	/** What is being drawn, and what is on the glass now, is not for the eyes of others. */
+	boolean hide, secret = true;
 	/** How many different pictures were shown. */
 	long count;
 	private double rawX = -50, rawY = -50;
@@ -135,13 +137,13 @@ final class Ui {
 		}
 		List<Consumer<Graphics2D>> all = strokes;
 		List<Quad> behind = building;
-		boolean snow = snowing;
-		painting = CompletableFuture.supplyAsync(() -> paint(c, all, behind, snow), PAINTER);
+		boolean snow = snowing, hidden = hide;
+		painting = CompletableFuture.supplyAsync(() -> paint(c, all, behind, snow, hidden), PAINTER);
 		click = release = false;
 		wheel = 0;
 	}
 
-	private static Frame paint(Canvas c, List<Consumer<Graphics2D>> all, List<Quad> behind, boolean snow) {
+	private static Frame paint(Canvas c, List<Consumer<Graphics2D>> all, List<Quad> behind, boolean snow, boolean secret) {
 		long began = System.nanoTime();
 		Graphics2D g = c.back.createGraphics();
 		try {
@@ -154,7 +156,7 @@ final class Ui {
 		boolean changed = !c.used || !java.util.Arrays.equals(Pictures.pixels(c.back), Pictures.pixels(c.front));
 		if (changed) Pictures.copy(c.back, c.texture.getPixels(), false);
 		paintNanos += System.nanoTime() - began;
-		return new Frame(c, behind, snow, changed);
+		return new Frame(c, behind, snow, changed, secret);
 	}
 
 	/** Every frame of the game: puts the last drawing on the glass when it is ready. */
@@ -174,6 +176,7 @@ final class Ui {
 		shown = c;
 		quads = f.quads;
 		snow = f.snow;
+		secret = f.secret;
 		return true;
 	}
 

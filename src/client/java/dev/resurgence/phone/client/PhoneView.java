@@ -164,6 +164,7 @@ public final class PhoneView {
 		USING.remove(player);
 		HOLDING.remove(player);
 		if (how > 0) (how == 1 ? HOLDING : USING).add(player);
+		else Screens.forget(player);
 	}
 
 	static void tick() {
@@ -369,11 +370,24 @@ public final class PhoneView {
 	private static final RenderStateDataKey<Extra> EXTRA = RenderStateDataKey.create(() -> "resurgence_phone:extra");
 
 	/** Puts the phone in the hand of who is using it. With the shield up the shield has the hand and the phone goes to the belt. */
+	/** The screen on that phone; ours is drawn as it is, those of the friends as they sent it. */
+	private record Glass(Screens.Glass theirs, float round, boolean right, boolean belt) {}
+
+	private static final RenderStateDataKey<Glass> GLASS = RenderStateDataKey.create(() -> "resurgence_phone:glass");
+
 	public static void carry(Avatar who, AvatarRenderState state, ItemModelResolver models) {
 		state.setData(EXTRA, null);
+		state.setData(GLASS, null);
 		int using = using(who.getUUID());
 		if (using == 0) return;
 		boolean right = side(who) > 0, busy = who.isUsingItem() && who.getUsedItemHand() == InteractionHand.OFF_HAND;
+		boolean mine = who == Minecraft.getInstance().player;
+		Screens.Glass theirs = mine ? null : Screens.of(who.getUUID());
+		// the camera cannot draw the picture it is drawing on
+		if (theirs != null || mine && !Lens.rendering) {
+			Phones.Model model = mine ? Phones.now() : Phones.of(THEIRS.getOrDefault(who.getUUID(), new Look("", 0, 0)).model);
+			state.setData(GLASS, new Glass(theirs, model.fold() ? 0 : round(model) - EDGE, right, busy));
+		}
 		ItemDisplayContext context = right ? ItemDisplayContext.THIRD_PERSON_RIGHT_HAND : ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
 		if (busy || shield(who)) {
 			ItemStackRenderState item = new ItemStackRenderState();
@@ -390,21 +404,41 @@ public final class PhoneView {
 	public static void extra(ArmedEntityRenderState state, Object model, PoseStack pose, SubmitNodeCollector out, int light) {
 		if (!(state instanceof AvatarRenderState who) || !(model instanceof PlayerModel body)) return;
 		Extra extra = who.getData(EXTRA);
-		if (extra == null) return;
-		HumanoidArm arm = extra.right ? HumanoidArm.RIGHT : HumanoidArm.LEFT;
+		if (extra != null) {
+			pose.pushPose();
+			place(who, body, pose, extra.right, extra.belt);
+			extra.item.submit(pose, out, light, OverlayTexture.NO_OVERLAY, state.outlineColor);
+			pose.popPose();
+		}
+		Glass glass = who.getData(GLASS);
+		if (glass == null) return;
 		pose.pushPose();
-		if (extra.belt) {
+		place(who, body, pose, glass.right, glass.belt);
+		// the same as in phone_hand.json, then to the front of the body: 57 by 110 parts, of which the glass has 53 by 106
+		pose.translate(0, 3.5F / 16, -1 / 16F);
+		pose.mulPose(Axis.XP.rotationDegrees(-10));
+		pose.scale(0.55F, 0.55F, 0.55F);
+		pose.translate(0, 0, 0.6F / 16 + 0.003F);
+		pose.scale(0.5F / 0.57F, 1 / 1.1F, 1);
+		if (glass.theirs == null) glass(pose, out, PhoneUi.MAIN, glass.round);
+		else out.order(1).submitCustomGeometry(pose, RenderTypes.text(glass.theirs.texture()),
+				(m, v) -> screen(m, v, -WIDTH / 2, HEIGHT / 2, WIDTH / 2, -HEIGHT / 2, 0, 0, 0, 1, 1, glass.round, glass.theirs.lie(), -1));
+		pose.popPose();
+	}
+
+	/** To the hand, or to the belt. */
+	private static void place(AvatarRenderState who, PlayerModel body, PoseStack pose, boolean right, boolean belt) {
+		if (belt) {
 			body.body.translateAndRotate(pose);
-			pose.translate(extra.right ? -0.29F : 0.29F, 0.72F, 0);
-			pose.mulPose(Axis.YP.rotationDegrees(extra.right ? 90 : -90));
+			pose.translate(right ? -0.29F : 0.29F, 0.72F, 0);
+			pose.mulPose(Axis.YP.rotationDegrees(right ? 90 : -90));
 			pose.mulPose(Axis.ZP.rotationDegrees(180));
 			pose.scale(0.8F, 0.8F, 0.8F);
 		} else {
+			HumanoidArm arm = right ? HumanoidArm.RIGHT : HumanoidArm.LEFT;
 			body.translateToHand(who, arm, pose);
 			tie(pose, arm);
 		}
-		extra.item.submit(pose, out, light, OverlayTexture.NO_OVERLAY, state.outlineColor);
-		pose.popPose();
 	}
 
 	private static void device(PoseStack pose, SubmitNodeCollector out, int light) {

@@ -564,7 +564,7 @@ public final class CallClient {
 	private static void share() {
 		if (state != State.CONNECTED || !cameraSent || parties.isEmpty() || encoding.get() > 0) return;
 		int many = parties.size(), slow = parties.keySet().stream().mapToInt(Link::pressure).min().orElse(0);
-		long now = System.nanoTime(), passed = now - lastFrame, stamp = Mirror.stamp();
+		long now = System.nanoTime(), passed = now - lastFrame, stamp = Mirror.stamp(40);
 		// a picture can be lost on the way: the last one leaves again every second
 		if (passed < 1_000_000_000L / new int[] {6, 8, 12}[Store.settings.quality] * (2 + slow) / 2 * (3 + many) / 4 || stamp == seenPass && passed < 1_000_000_000L) return;
 		lastFrame = now;

@@ -71,6 +71,8 @@ public final class Store {
 		public boolean aiSpeaks = true;
 		/** The music of CrafTunes comes from the app of Spotify on this computer, and the phone only commands it. */
 		public boolean musicPc;
+		/** The friends who are near see the screen on the phone in the hand, but nothing private. */
+		public boolean showScreen = true;
 	}
 
 	public static final class Message {
@@ -89,6 +91,8 @@ public final class Store {
 		public String name = "", key = "";
 		public UUID game;
 		public long time;
+		/** As in {@link Contact}, once we have met. */
+		public int phone;
 	}
 
 	public static final class Group {
@@ -109,7 +113,7 @@ public final class Store {
 		public UUID game;
 		public List<String> places = new ArrayList<>();
 		public int unread;
-		/** What the friend's phone can do: 0 before the groups, then 1. */
+		/** What the friend's phone can do: 0 before the groups, 1 with them, 2 with matches on time, 3 with GIFs and the screen on the phone in the hand. */
 		public int phone;
 		public List<Message> messages = new ArrayList<>();
 	}
@@ -283,7 +287,7 @@ public final class Store {
 
 	/** The cover of a video, or a photo. */
 	private static BufferedImage load(String name) throws IOException {
-		return isVideo(name) ? Film.cover(file(name)) : Pictures.fromJpeg(Files.readAllBytes(file(name)), 2048);
+		return Gif.is(name) ? Gif.cover(Files.readAllBytes(file(name))) : isVideo(name) ? Film.cover(file(name)) : Pictures.fromJpeg(Files.readAllBytes(file(name)), 2048);
 	}
 
 	static void newVideo(String name, BufferedImage cover) {

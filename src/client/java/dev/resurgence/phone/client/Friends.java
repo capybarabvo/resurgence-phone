@@ -25,7 +25,7 @@ final class Friends implements Link.Listener {
 	static final int MAX_TEXT = 256, MAX_PHOTO = 380_000;
 	private static final int PROFILE = 1, MESSAGE = 2, RECEIPT = 3, CALL = 4, USING = 5, GAME = 6, SCORES = 7, GROUP = 8, GROUP_TEXT = 9, GROUP_RECEIPT = 10, GROUP_LEAVE = 11, GROUP_CALL = 12;
 	/** What this phone can do, told to the friends. */
-	private static final int PHONE = 2;
+	private static final int PHONE = 3;
 	/** Without this player. */
 	static final int MAX_MEMBERS = 9;
 	private static final int MAX_GROUPS = 40, MAX_ASKED = 30;
@@ -451,17 +451,39 @@ final class Friends implements Link.Listener {
 			for (UUID id : to) Link.send(id, pack(GROUP_TEXT, h, new byte[0]));
 			return;
 		}
-		Store.withPhoto(m.photo, image -> {
+		for (boolean moves : new boolean[] {true, false}) {
+			List<UUID> some = to.stream().filter(id -> (Gif.is(m.photo) && moves(g, id)) == moves).toList();
+			if (!some.isEmpty()) picture(m, moves, data -> some.forEach(id -> Link.send(id, pack(GROUP_TEXT, h, data))));
+		}
+	}
+
+	/** Versions before 5.1 show only the first picture of a GIF. */
+	private static boolean moves(Store.Group g, UUID id) {
+		Store.Contact c = Store.contact(id);
+		Store.Member member = g == null ? null : g.members.get(id.toString());
+		return c != null && c.phone >= 3 || member != null && member.phone >= 3;
+	}
+
+	/** The picture of a message as it travels, whole if it is a GIF that moves. */
+	private static void picture(Store.Message m, boolean moves, java.util.function.Consumer<byte[]> then) {
+		Runnable missing = () -> {
+			m.status = 2;
+			PhoneUi.dirty();
+		};
+		java.util.function.Consumer<byte[]> ready = data -> {
+			if (data.length > MAX_PHOTO) m.status = 2;
+			else then.accept(data);
+			PhoneUi.dirty();
+		};
+		if (moves) Gif.bytes(m.photo, ready, missing);
+		else Store.withPhoto(m.photo, image -> {
 			try {
-				byte[] data = small(image);
-				if (data.length > MAX_PHOTO) m.status = 2;
-				else for (UUID id : to) Link.send(id, pack(GROUP_TEXT, h, data));
+				ready.accept(small(image));
 			} catch (IOException e) {
 				ResurgencePhone.LOG.warn("Cannot prepare the photo", e);
-				m.status = 2;
+				missing.run();
 			}
-			PhoneUi.dirty();
-		}, () -> m.status = 2);
+		}, missing);
 	}
 
 	private static byte[] small(java.awt.image.BufferedImage image) throws IOException {
@@ -485,16 +507,9 @@ final class Friends implements Link.Listener {
 			Link.send(to, pack(MESSAGE, h, new byte[0]));
 			return;
 		}
-		Store.withPhoto(m.photo, image -> {
-			try {
-				byte[] data = small(image);
-				if (data.length > MAX_PHOTO || !Link.send(to, pack(MESSAGE, h, data))) m.status = data.length > MAX_PHOTO ? 2 : 1;
-			} catch (IOException e) {
-				ResurgencePhone.LOG.warn("Cannot prepare the photo", e);
-				m.status = 2;
-			}
-			PhoneUi.dirty();
-		}, () -> m.status = 2);
+		picture(m, Gif.is(m.photo) && moves(null, to), data -> {
+			if (!Link.send(to, pack(MESSAGE, h, data))) m.status = 1;
+		});
 	}
 
 	// ---- receiving (network thread) ----
@@ -550,6 +565,11 @@ final class Friends implements Link.Listener {
 	}
 
 	@Override
+	public void screen(UUID friend, byte[] data) {
+		Screens.receive(friend, data);
+	}
+
+	@Override
 	public void audio(UUID friend, int seq, byte[] data) {
 		if (CallClient.talking.contains(friend)) Voice.receive(friend, seq, data);
 	}
@@ -579,7 +599,10 @@ final class Friends implements Link.Listener {
 	private static void stranger(UUID who, Head h) {
 		try {
 			UUID game = UUID.fromString(h.game);
-			for (Store.Group g : Store.book.groups.values()) if (g.members.containsKey(who.toString())) g.members.get(who.toString()).game = game;
+			for (Store.Group g : Store.book.groups.values()) if (g.members.containsKey(who.toString())) {
+				g.members.get(who.toString()).game = game;
+				g.members.get(who.toString()).phone = h.phone;
+			}
 		} catch (RuntimeException e) {
 			return;
 		}
