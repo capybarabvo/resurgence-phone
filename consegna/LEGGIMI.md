@@ -1,12 +1,12 @@
-# Resurgence Phone 5.1.0 · Minecraft Fabric
+# Resurgence Phone 5.1.1 · Minecraft Fabric
 
 ## Installare il telefono
 Scegli il file per la tua versione di Minecraft e mettilo in `mods`, insieme a Fabric API per la stessa versione:
 
 | Minecraft | File | Java |
 |---|---|---|
-| 1.21.11 | `resurgence-phone-5.1.0.jar` | 21 |
-| 26.2 | `resurgence-phone-5.1.0+26.2.jar` | 25 |
+| 1.21.11 | `resurgence-phone-5.1.1.jar` | 21 |
+| 26.2 | `resurgence-phone-5.1.1+26.2.jar` | 25 |
 
 Modrinth e il launcher ufficiale scelgono Java da soli.
 

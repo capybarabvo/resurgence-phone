@@ -3,7 +3,6 @@ package dev.resurgence.phone.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
-import dev.resurgence.phone.ResurgencePhone;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -30,14 +29,12 @@ import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemDisplayContext;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.joml.Vector3f;
 
@@ -48,6 +45,8 @@ public final class PhoneView {
 	/** Distance from the eye and height of the screen when the phone is raised. */
 	private static final float NEAR = 0.9F, HEIGHT = 1.06F, WIDTH = HEIGHT / 2;
 	private static final float EDGE = 0.02F, SEAM = 0.004F;
+	/** Thickness of the phone seen from outside. */
+	private static final float DEEP = 1.2F / 16;
 	/** How far the phone goes down in use and in the hand, and how far its camera, in blocks. */
 	private static final float LOW = 0.68F, LOW_HAND = 0.16F, LOW_LENS = 1.15F;
 
@@ -69,7 +68,6 @@ public final class PhoneView {
 		}
 	}
 
-	private static final java.util.Map<Look, ItemStack> MODELS = new java.util.HashMap<>();
 	/** The phones of the friends. */
 	private static final java.util.Map<UUID, Look> THEIRS = new java.util.HashMap<>();
 	/** Minecraft accounts of the friends who have the phone in hand now, and of those who only hold it while they play. */
@@ -88,21 +86,6 @@ public final class PhoneView {
 	/** True when the phone is in view, so its screen and camera must be alive. */
 	static boolean visible() {
 		return wantsShow() || show > 0.02F;
-	}
-
-	/** The phone as it looks from outside: a stick for the game, drawn with the phone's own model. It never leaves this client. */
-	public static ItemStack model(UUID player) {
-		LocalPlayer me = Minecraft.getInstance().player;
-		Look look = me != null && me.getUUID().equals(player) ? Look.mine() : THEIRS.getOrDefault(player, new Look("", 0, 0));
-		if (MODELS.size() > 200) MODELS.clear();
-		return MODELS.computeIfAbsent(look, k -> {
-			Phones.Model m = Phones.of(k.model);
-			boolean plain = k.back != 0 || k.frame != 0;
-			ItemStack s = new ItemStack(Items.STICK);
-			s.set(DataComponents.ITEM_MODEL, ResurgencePhone.id((m.key().isEmpty() ? "phone" : "phone_" + m.key()) + (plain ? "_plain" : "")));
-			if (plain) s.set(DataComponents.CUSTOM_MODEL_DATA, new net.minecraft.world.item.component.CustomModelData(List.of(), List.of(), List.of(), List.of(m.back(k.back), m.frame(k.frame))));
-			return s;
-		});
 	}
 
 	/** True when the player can see the phone, raised or in the hand. */
@@ -364,38 +347,33 @@ public final class PhoneView {
 		return who.getItemInHand(InteractionHand.OFF_HAND).is(Items.SHIELD);
 	}
 
-	/** What a player with the phone carries besides it: the shield tied to the arm, or the phone at the belt while the shield is up. */
-	private record Extra(ItemStackRenderState item, boolean right, boolean belt) {}
+	/** The shield of a player with the phone, tied to the arm because the phone has the hand. */
+	private record Extra(ItemStackRenderState item, boolean right) {}
 
 	private static final RenderStateDataKey<Extra> EXTRA = RenderStateDataKey.create(() -> "resurgence_phone:extra");
 
+	/** The phone of a player, in the hand or at the belt while the shield is up. Our screen is drawn as it is, those of the friends as they sent it. */
+	private record Carried(Look look, Screens.Glass theirs, boolean live, boolean right, boolean belt) {}
+
+	private static final RenderStateDataKey<Carried> CARRIED = RenderStateDataKey.create(() -> "resurgence_phone:carried");
+
 	/** Puts the phone in the hand of who is using it. With the shield up the shield has the hand and the phone goes to the belt. */
-	/** The screen on that phone; ours is drawn as it is, those of the friends as they sent it. */
-	private record Glass(Screens.Glass theirs, float round, boolean right, boolean belt) {}
-
-	private static final RenderStateDataKey<Glass> GLASS = RenderStateDataKey.create(() -> "resurgence_phone:glass");
-
 	public static void carry(Avatar who, AvatarRenderState state, ItemModelResolver models) {
 		state.setData(EXTRA, null);
-		state.setData(GLASS, null);
+		state.setData(CARRIED, null);
 		int using = using(who.getUUID());
 		if (using == 0) return;
 		boolean right = side(who) > 0, busy = who.isUsingItem() && who.getUsedItemHand() == InteractionHand.OFF_HAND;
 		boolean mine = who == Minecraft.getInstance().player;
-		Screens.Glass theirs = mine ? null : Screens.of(who.getUUID());
 		// the camera cannot draw the picture it is drawing on
-		if (theirs != null || mine && !Lens.rendering) {
-			Phones.Model model = mine ? Phones.now() : Phones.of(THEIRS.getOrDefault(who.getUUID(), new Look("", 0, 0)).model);
-			state.setData(GLASS, new Glass(theirs, model.fold() ? 0 : round(model) - EDGE, right, busy));
-		}
-		ItemDisplayContext context = right ? ItemDisplayContext.THIRD_PERSON_RIGHT_HAND : ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
-		if (busy || shield(who)) {
+		state.setData(CARRIED, new Carried(mine ? Look.mine() : THEIRS.getOrDefault(who.getUUID(), new Look("", 0, 0)), mine ? null : Screens.of(who.getUUID()), mine && !Lens.rendering, right, busy));
+		if (busy) return;
+		if (shield(who)) {
 			ItemStackRenderState item = new ItemStackRenderState();
-			models.updateForLiving(item, busy ? model(who.getUUID()) : who.getItemInHand(InteractionHand.OFF_HAND), context, who);
-			state.setData(EXTRA, new Extra(item, right, busy));
-			if (busy) return;
+			models.updateForLiving(item, who.getItemInHand(InteractionHand.OFF_HAND), right ? ItemDisplayContext.THIRD_PERSON_RIGHT_HAND : ItemDisplayContext.THIRD_PERSON_LEFT_HAND, who);
+			state.setData(EXTRA, new Extra(item, right));
 		}
-		models.updateForLiving(right ? state.rightHandItemState : state.leftHandItemState, model(who.getUUID()), context, who);
+		(right ? state.rightHandItemState : state.leftHandItemState).clear();
 		HumanoidModel.ArmPose pose = using == 1 ? HumanoidModel.ArmPose.ITEM : HumanoidModel.ArmPose.BLOCK;
 		if (right) state.rightArmPose = pose;
 		else state.leftArmPose = pose;
@@ -406,23 +384,27 @@ public final class PhoneView {
 		Extra extra = who.getData(EXTRA);
 		if (extra != null) {
 			pose.pushPose();
-			place(who, body, pose, extra.right, extra.belt);
+			place(who, body, pose, extra.right, false);
 			extra.item.submit(pose, out, light, OverlayTexture.NO_OVERLAY, state.outlineColor);
 			pose.popPose();
 		}
-		Glass glass = who.getData(GLASS);
-		if (glass == null) return;
+		Carried phone = who.getData(CARRIED);
+		if (phone == null) return;
+		Phones.Model kind = Phones.of(phone.look.model);
+		float round = kind.fold() ? 0 : round(kind) - EDGE;
 		pose.pushPose();
-		place(who, body, pose, glass.right, glass.belt);
-		// the same as in phone_hand.json, then to the front of the body: 57 by 110 parts, of which the glass has 53 by 106
+		place(who, body, pose, phone.right, phone.belt);
+		// body and screen together, not as an item: what turns the items of the game would part them
 		pose.translate(0, 3.5F / 16, -1 / 16F);
 		pose.mulPose(Axis.XP.rotationDegrees(-10));
 		pose.scale(0.55F, 0.55F, 0.55F);
-		pose.translate(0, 0, 0.6F / 16 + 0.003F);
-		pose.scale(0.5F / 0.57F, 1 / 1.1F, 1);
-		if (glass.theirs == null) glass(pose, out, PhoneUi.MAIN, glass.round);
-		else out.order(1).submitCustomGeometry(pose, RenderTypes.text(glass.theirs.texture()),
-				(m, v) -> screen(m, v, -WIDTH / 2, HEIGHT / 2, WIDTH / 2, -HEIGHT / 2, 0, 0, 0, 1, 1, glass.round, glass.theirs.lie(), -1));
+		pose.translate(0, 0, DEEP / 2);
+		pose.scale(0.5F / (WIDTH + 2 * EDGE), 1 / (HEIGHT + 2 * EDGE), 1);
+		plate(pose, out, light, kind, phone.look, 0, DEEP);
+		pose.translate(0, 0, 0.003F);
+		if (phone.live) glass(pose, out, PhoneUi.MAIN, round);
+		else if (phone.theirs != null) out.order(1).submitCustomGeometry(pose, RenderTypes.text(phone.theirs.texture()),
+				(m, v) -> screen(m, v, -WIDTH / 2, HEIGHT / 2, WIDTH / 2, -HEIGHT / 2, 0, 0, 0, 1, 1, round, phone.theirs.lie(), -1));
 		pose.popPose();
 	}
 
@@ -444,21 +426,21 @@ public final class PhoneView {
 	private static void device(PoseStack pose, SubmitNodeCollector out, int light) {
 		Phones.Model model = Phones.now();
 		if (!model.fold()) {
-			plate(pose, out, light, model, 0, 0.045F);
+			plate(pose, out, light, model, Look.mine(), 0, 0.045F);
 			glass(pose, out, PhoneUi.MAIN, round(model) - EDGE);
 			return;
 		}
 		// two halves: the left one is behind the other and turns around the hinge when the phone is raised
 		float thin = 0.024F, open = unfolded(), hinge = WIDTH / 2 + SEAM;
 		pose.translate(open * WIDTH / 2, 0, 0);
-		plate(pose, out, light, model, 1, thin);
+		plate(pose, out, light, model, Look.mine(), 1, thin);
 		glass(pose, out, PhoneUi.MAIN, 0);
 		if (open < 0.01F) return;
 		pose.pushPose();
 		pose.translate(-hinge, 0, -thin);
 		pose.mulPose(Axis.YP.rotationDegrees(-180 * (1 - open)));
 		pose.translate(-hinge, 0, thin);
-		plate(pose, out, light, model, -1, thin);
+		plate(pose, out, light, model, Look.mine(), -1, thin);
 		glass(pose, out, PhoneUi.SIDE, 0);
 		pose.popPose();
 	}
@@ -468,10 +450,10 @@ public final class PhoneView {
 	}
 
 	/** The body around one screen; on the side of the hinge, left for 1 and right for -1, there is no edge. */
-	private static void plate(PoseStack pose, SubmitNodeCollector out, int light, Phones.Model model, int half, float deep) {
+	private static void plate(PoseStack pose, SubmitNodeCollector out, int light, Phones.Model model, Look look, int half, float deep) {
 		float bw = (WIDTH + EDGE + (half == 0 ? EDGE : SEAM)) / 2, bh = HEIGHT / 2 + EDGE, round = round(model);
-		boolean plain = Store.settings.back != 0 || Store.settings.frame != 0;
-		int back = plain ? 0xFF000000 | model.back(Store.settings.back) : -1, frame = plain ? 0xFF000000 | model.frame(Store.settings.frame) : -1;
+		boolean plain = look.back != 0 || look.frame != 0;
+		int back = plain ? 0xFF000000 | model.back(look.back) : -1, frame = plain ? 0xFF000000 | model.frame(look.frame) : -1;
 		pose.pushPose();
 		pose.translate(half * (EDGE - SEAM) / 2, 0, 0);
 		out.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(model.texture(plain)), (m, v) -> body(m, v, light, bw, bh, round, deep, half >= 0, back, frame));

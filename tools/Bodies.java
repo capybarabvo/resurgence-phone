@@ -138,13 +138,5 @@ public class Bodies {
 			disc(46, 29, 2, c(0x120A0D));
 			rect(5, 43, 47, 60, 7, c(0x7D3347));
 		});
-		Path items = Path.of("src/main/resources/assets/resurgence_phone/items"), models = items.resolveSibling("models").resolve("item");
-		String tint = "{ \"type\": \"minecraft:custom_model_data\", \"index\": %d, \"default\": 16777215 }", tints = ", \"tints\": [" + tint.formatted(0) + ", " + tint.formatted(1) + "]";
-		for (String n : new String[] {"", "_duo", "_fold", "_mini", "_ultra", "_promax"}) for (String p : new String[] {"", "_plain"}) {
-			if ((n + p).isEmpty()) continue;
-			String m = n + p, t = p.isEmpty() ? "" : tints;
-			Files.writeString(items.resolve("phone" + m + ".json"), "{ \"model\": { \"type\": \"minecraft:model\", \"model\": \"resurgence_phone:item/phone" + m + "\"" + t + " } }\n");
-			Files.writeString(models.resolve("phone" + m + ".json"), "{ \"parent\": \"resurgence_phone:item/phone_hand\", \"textures\": { \"b\": \"resurgence_phone:item/body" + m + "\", \"particle\": \"resurgence_phone:item/body" + m + "\" } }\n");
-		}
 	}
 }
