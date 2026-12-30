@@ -79,10 +79,12 @@ final class Tube {
 			// a page that opens on a video starts silent, and the player says so a moment later: after that the player decides
 			if(v.muted&&!ad&&v.rpN<4&&!v.paused){v.rpN++;if(p&&p.unMute)p.unMute();v.muted=false}v.volume=%s}
 			let none='';try{none=p.getPlayerResponse().playabilityStatus.status}catch(x){}
+			// since when nothing more of the video arrives; a jump to another moment begins again
+			const got=v&&v.buffered.length?v.buffered.end(v.buffered.length-1):0;if(!v||v.rpE!==got||Math.abs(v.currentTime-v.rpC)>3)W.rpG=now;if(v){v.rpE=got;v.rpC=v.currentTime}
 			const err=!!e&&e.offsetHeight>0,bad=err||!!v&&!v.paused&&!v.ended&&v.readyState<3;
 			if(!bad)W.rpW=0;else{W.rpW=W.rpW||now;if(now-W.rpW>4000&&p&&p.setPlaybackQualityRange&&!p.rpL){p.rpL=1;p.setPlaybackQualityRange('tiny','hd1080')}}
 			const q=v&&v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():null;
-			return JSON.stringify({w:v?v.videoWidth:0,h:v?v.videoHeight:0,plays:!!v&&!v.paused&&!v.ended,at:v&&!ad?v.currentTime:0,err:err,none:none==='ERROR'||none==='UNPLAYABLE'||none==='LOGIN_REQUIRED',stuck:W.rpW?now-W.rpW:0,lost:q?q.droppedVideoFrames:0,all:q?q.totalVideoFrames:0,
+			return JSON.stringify({w:v?v.videoWidth:0,h:v?v.videoHeight:0,plays:!!v&&!v.paused&&!v.ended,at:v&&!ad?v.currentTime:0,err:err,none:none==='ERROR'||none==='UNPLAYABLE'||none==='LOGIN_REQUIRED',stuck:W.rpW?now-W.rpW:0,still:now-W.rpG,lost:q?q.droppedVideoFrames:0,all:q?q.totalVideoFrames:0,
 			url:location.href,types:!!a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.isContentEditable)})})()""";
 
 	/** Takes the advertisements out of what YouTube answers, before its page reads it. */
@@ -101,13 +103,14 @@ final class Tube {
 		/** The player shows an error; and it is about this video, so another try is of no use. */
 		boolean err, none;
 		double at;
-		long stuck;
+		/** How long the video has been waiting, and since when nothing more of it has arrived. */
+		long stuck, still;
 		String url = "";
 	}
 
 	/** Where the player was, for a browser that has to start again. */
-	private static String last = FRONT;
-	private static double lastAt;
+	static String last = FRONT;
+	static double lastAt;
 
 	static volatile State state = State.OFF;
 	private static volatile Seen seen = new Seen();
@@ -202,6 +205,8 @@ final class Tube {
 			} else if (o.get("method").getAsString().equals("Page.screencastFrame")) {
 				JsonObject p = o.getAsJsonObject("params");
 				WORKER.execute(() -> painter.accept(p));
+			} else if (o.get("method").getAsString().equals("Inspector.targetCrashed")) {
+				gone.run(); // the browser is still there, but its page is lost
 			} else if (o.get("method").getAsString().equals("Page.javascriptDialogOpening")) {
 				// nobody could see the question, and the page waits for the answer
 				String kind = o.getAsJsonObject("params").get("type").getAsString();
@@ -220,16 +225,27 @@ final class Tube {
 			gone.run();
 		}
 
+		private boolean resting;
+
+		/** While nobody looks its window is an icon: the sound goes on, but the page paints nothing. It would cost a whole core for some pages. */
+		void rest(boolean on) {
+			if (on == resting) return;
+			resting = on;
+			call("Browser.getWindowForTarget", Map.of()).thenAccept(o -> {
+				if (o.has("windowId")) call("Browser.setWindowBounds", Map.of("windowId", o.get("windowId").getAsInt(), "bounds", Map.of("windowState", on ? "minimized" : "normal")));
+			});
+		}
+
 		/** Asked first: a browser that is killed keeps its folder for minutes. */
 		void end() {
 			if (socket != null) call("Browser.close", Map.of());
-			process.onExit().orTimeout(2, TimeUnit.SECONDS).whenComplete((p, e) -> kill());
+			process.onExit().orTimeout(5, TimeUnit.SECONDS).whenComplete((p, e) -> kill());
 		}
 
 		/** The game ends: nothing may stay behind. */
 		void finish() {
 			try {
-				process.waitFor(2, TimeUnit.SECONDS);
+				process.waitFor(4, TimeUnit.SECONDS);
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 			}
@@ -355,7 +371,12 @@ final class Tube {
 	/** The page where the player was, and the moment of the video. */
 	private static String place() {
 		if (!last.contains("/watch?") || lastAt < 5) return last;
-		return last.replaceAll("&t=[^&#]*", "").replaceAll("#.*", "") + "&t=" + (int) lastAt + "s";
+		return bare(last) + "&t=" + (int) lastAt + "s";
+	}
+
+	/** The video without the moment: a page that was loaded again has another one, but it is the same video. */
+	static String bare(String url) {
+		return url.replaceAll("&t=[^&#]*|#.*", "");
 	}
 
 	/**
@@ -501,7 +522,7 @@ final class Tube {
 		leftover(http, port);
 		Files.deleteIfExists(port);
 		List<String> line = new ArrayList<>(List.of(exe.toString(), "--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir.toAbsolutePath(), "--no-first-run",
-				"--no-default-browser-check", "--disable-extensions", "--disable-sync", "--autoplay-policy=no-user-gesture-required", "--hide-scrollbars"));
+				"--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disk-cache-size=100000000", "--autoplay-policy=no-user-gesture-required", "--hide-scrollbars"));
 		line.addAll(List.of(more));
 		line.add("about:blank");
 		b.process = new ProcessBuilder(line).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
@@ -525,6 +546,7 @@ final class Tube {
 		if (page == null) throw new IOException("The browser has no page");
 		String version = JsonParser.parseString(get(http, at + "/json/version")).getAsJsonObject().get("Browser").getAsString().replaceAll(".*/(\\d+).*", "$1");
 		b.socket = http.newWebSocketBuilder().buildAsync(URI.create(page), b).get(5, TimeUnit.SECONDS);
+		b.call("Inspector.enable", Map.of());
 		return version;
 	}
 
@@ -584,6 +606,7 @@ final class Tube {
 		boolean here = PhoneUi.app == PhoneUi.App.TUBE && PhoneView.visible();
 		if (now - ticked > 2000) answered = framed = now; // the game stood still, not the page
 		ticked = now;
+		browser.rest(!here && !seen.plays); // YouTube stops a video that is in no window
 		if (here) used = now;
 		else if (now - used > REST) {
 			close();
@@ -635,28 +658,41 @@ final class Tube {
 		boolean account = s.url.startsWith("https://accounts.google.com/");
 		// YouTube also passes there by itself for a moment
 		asks = account ? asks + 1 : 0;
-		if (!s.url.equals(tried) || s.plays && s.stuck == 0 && now - helped > 60_000) {
-			tried = s.url;
+		if (!bare(s.url).equals(tried) || s.plays && s.stuck == 0 && now - helped > 20_000) {
+			tried = bare(s.url);
 			tries = 0;
 		}
 		if (account) {
 			if (asks > 1) signIn();
-		} else if (s.url.startsWith("chrome-error:") || s.stuck > 6_000 || s.err && !s.none) {
-			if (now - helped < (s.err ? 3000 : 12_000) || tries >= TRIES) return;
+		} else if (s.url.startsWith("chrome-error:") || halted(s.stuck, s.still) || s.err && !s.none) {
+			// not from the hand: a window in front of the game is only for who looks at the video
+			if (Store.settings.tubeWindow && PhoneView.open() && s.still > 5000 && s.url.contains("/watch?")) {
+				watch();
+				return;
+			}
+			// after the first tries it goes on by itself, but seldom
+			if (now - helped < (tries >= TRIES ? 30_000 : s.err ? 3000 : 12_000) || tries >= TRIES && s.none) return;
 			helped = now;
 			tries++;
+			ResurgencePhone.LOG.info("The video stopped at {} s, waited {} ms, nothing came for {} ms: loaded again", (int) lastAt, s.stuck, s.still);
 			PhoneUi.dirty();
 			browser.call("Page.navigate", Map.of("url", place(), "transitionType", "reload"));
 		} else if (s.url.matches("https://(m|www)\\.youtube\\.com/.*")) {
-			if (!s.url.equals(last) || s.at > 0) lastAt = s.at;
+			if (!bare(s.url).equals(bare(last)) || s.at > 0) lastAt = s.at;
 			last = s.url;
 		}
 	}
 
+	/** Nothing had arrived for a while when the video ran out: waiting longer is of no use. Otherwise the network is only slow. */
+	static boolean halted(long stuck, long still) {
+		return stuck > 1000 && still > 5000 || stuck > 6000;
+	}
+
 	private static long helped;
-	/** How often the page of now was loaded again. After these YouTube does not want to give the video here: it is said. */
+	/** How often the page of now was loaded again. After these it is said that YouTube does not want to give the video here. */
 	private static final int TRIES = 2;
-	private static int tries, asks;
+	static int tries;
+	private static int asks;
 	private static String tried = "";
 
 	private static boolean refused() {
@@ -705,6 +741,7 @@ final class Tube {
 			if (state == State.FAILED && PhoneUi.button(PhoneUi.tr("tube.again"), mid, under, 116, PhoneUi.accent())) open();
 			else if (state == State.FAILED && PhoneUi.button(PhoneUi.tr("tube.outside"), mid, under + 22, 116, 0xFF3A3C44)) outside();
 			else if (signing && window != null && window.process != null && PhoneUi.button(PhoneUi.tr(watching ? "tube.back" : "tube.signed"), mid, under, 116, PhoneUi.accent())) closeWindow(window.process);
+			if (watching) always(mid, under + 22);
 			return;
 		}
 		// the page has the shape of the glass when the phone lies, and of the room between the two bars when it stands
@@ -719,19 +756,20 @@ final class Tube {
 		double bx = ui.lie ? ui.w - 8 : 144, by = ui.lie ? ui.h - 14 : 290;
 		if (refused() && PhoneView.open()) {
 			double mid = ui.w / 2, top = ui.lie ? 40 : 110;
-			ui.round(mid - 74, top, 148, 82, 10, 0xF0202226);
+			ui.round(mid - 74, top, 148, 110, 10, 0xF0202226);
 			List<String> why = ui.wrap(PhoneUi.tr("tube.refused"), 134, 2.1);
 			for (int i = 0; i < why.size(); i++) ui.center(why.get(i), mid, top + 8 + i * 8, 2.1, 0xFFFFFFFF);
-			if (PhoneUi.button(PhoneUi.tr("tube.outside"), mid, top + 40, 116, PhoneUi.accent())) {
-				pause();
-				outside();
-			} else if (PhoneUi.button(PhoneUi.tr("tube.again"), mid, top + 61, 116, 0xFF3A3C44)) {
+			if (PhoneUi.button(PhoneUi.tr("tube.window"), mid, top + 46, 130, PhoneUi.accent())) {
+				watch();
+				return;
+			} else if (PhoneUi.button(PhoneUi.tr("tube.again"), mid, top + 67, 130, 0xFF3A3C44)) {
 				tries = 0;
 				helped = 0;
 			}
-			if (ui.hover(mid - 74, top, 148, 82)) return;
+			always(mid, top + 88);
+			if (ui.hover(mid - 74, top, 148, 110)) return;
 		}
-		if (!refused() && PhoneView.open() && last.contains("/watch?") && (seen.stuck > 2500 || System.currentTimeMillis() - helped < 8000)
+		if (!refused() && PhoneView.open() && last.contains("/watch?") && (seen.stuck > 1000 || System.currentTimeMillis() - helped < 8000)
 				&& PhoneUi.button(PhoneUi.tr("tube.window"), ui.w / 2, ui.lie ? 24 : 130, 130, PhoneUi.accent())) {
 			watch();
 			return;
@@ -780,6 +818,13 @@ final class Tube {
 		} else if (ui.wheel != 0 && !alone) {
 			browser.call("Input.dispatchMouseEvent", Map.of("type", "mouseWheel", "x", x(ui), "y", y(ui), "deltaX", 0, "deltaY", -110 * ui.wheel));
 		}
+	}
+
+	/** If a video that YouTube stops goes on in a window by itself. */
+	private static void always(double x, double y) {
+		if (!PhoneUi.button(PhoneUi.tr(Store.settings.tubeWindow ? "tube.alone" : "tube.asked"), x, y, 130, 0xFF3A3C44)) return;
+		Store.settings.tubeWindow = !Store.settings.tubeWindow;
+		Store.saveSettings();
 	}
 
 	private static long wheeled;

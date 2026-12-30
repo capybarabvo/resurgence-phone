@@ -474,7 +474,7 @@
   "resurgence_phone.code.numbers": "Il mio codice è un PIN",
   "resurgence_phone.code.type": "Scrivi con la tastiera",
   "resurgence_phone.app.craftube": "CrafTube",
-  "resurgence_phone.tube.refused": "YouTube non dà questo video al telefono. Prova ad accedere col tuo account, oppure aprilo nel browser.",
+  "resurgence_phone.tube.refused": "Dopo circa un minuto YouTube ferma i video nel telefono. In una finestra continuano, dallo stesso punto.",
   "resurgence_phone.set.font": "Carattere",
   "resurgence_phone.font.usual": "Moderno",
   "resurgence_phone.font.looking": "Cerco i caratteri...",
@@ -489,8 +489,8 @@
   "resurgence_phone.page.signing": "Accedi nella finestra che si è aperta. Quando hai finito chiudila: il telefono riparte da solo.",
   "resurgence_phone.web.search": "Cerca con Resurgence",
   "resurgence_phone.web.go": "Cerca",
-  "resurgence_phone.web.asks": "Google vuole sapere se sei una persona: rispondi qui sopra.",
-  "resurgence_phone.web.other": "Cerca con Bing",
+  "resurgence_phone.web.asks": "Il sito vuole sapere se sei una persona: rispondi qui sopra. Se lo richiede ancora, aprilo in una finestra col tasto in alto.",
+  "resurgence_phone.web.other": "Usa sempre Bing",
   "resurgence_phone.set.voice": "Voce dell'AI",
   "resurgence_phone.ai.usual": "Quella della tua lingua",
   "resurgence_phone.ai.voices": "Cerco le voci...",
@@ -532,5 +532,10 @@
   "resurgence_phone.gif.wait": "Preparo la GIF...",
   "resurgence_phone.gif.ready": "GIF pronta: toccala per mandarla",
   "resurgence_phone.gif.bad": "GIF non leggibile",
-  "resurgence_phone.gif.link": "Copia prima il link di una GIF"
+  "resurgence_phone.gif.link": "Copia prima il link di una GIF",
+  "resurgence_phone.web.google": "Motore: Google",
+  "resurgence_phone.web.bing": "Motore: Bing",
+  "resurgence_phone.web.there": "La pagina è nella finestra che si è aperta. Quando la chiudi si torna qui.",
+  "resurgence_phone.tube.alone": "Finestra automatica: sì",
+  "resurgence_phone.tube.asked": "Finestra automatica: no"
 }

@@ -588,6 +588,8 @@ public final class PhoneUi {
 		}
 		GamesUi.tick();
 		Tube.tick();
+		Craftware.PAGE.show();
+		Tunes.PAGE.show();
 		if (Devices.test != Devices.Test.OFF && !PhoneView.open()) Devices.stop(); // never listening with the phone away
 		MAIN.show();
 		SIDE.show();

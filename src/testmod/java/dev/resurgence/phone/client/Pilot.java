@@ -374,18 +374,43 @@ public class Pilot implements ClientModInitializer {
 			case "time" -> Strip.time(arg.split(" ")[0], Integer.parseInt(arg.split(" ")[1]));
 			case "seasons" -> Store.settings.seasons = arg.equals("on");
 			case "limit" -> mc.options.framerateLimit().set(Integer.parseInt(arg));
-			case "tube" -> say(arg + " tube=" + Tube.state + " wide=" + Tube.wide() + " covers=" + Tube.covers() + " size=" + Tube.picture().w + "x" + Tube.picture().h + " pictures=" + Tube.pictures + " typing=" + Tube.typing() + " at=" + System.currentTimeMillis());
+			case "tube" -> say(arg + " tube=" + Tube.state + " second=" + (int) Tube.lastAt + " plays=" + Tube.playing() + " tries=" + Tube.tries + " wide=" + Tube.wide() + " covers=" + Tube.covers() + " size=" + Tube.picture().w + "x" + Tube.picture().h + " pictures=" + Tube.pictures + " typing=" + Tube.typing() + " at=" + System.currentTimeMillis());
 			case "page" -> {
 				for (Page g : new Page[] {Craftware.PAGE, Tunes.PAGE}) say(arg + " " + g.icon() + "=" + g.state + " url=" + g.url() + " pictures=" + g.pictures + " typing=" + g.typing() + " busy=" + g.busy());
 			}
 			case "js" -> (PhoneUi.app == PhoneUi.App.WEB ? Craftware.PAGE : Tunes.PAGE).js(arg);
 			case "ai" -> say(arg + " speaking=" + Ai.speaking() + " voice=" + Ai.voice() + " of " + Ai.voices.size() + " draft=" + Ai.draft + " toast=" + PhoneUi.toast);
 			case "speak" -> Ai.say(arg);
+			case "tubewindow" -> Store.settings.tubeWindow = arg.equals("on");
+			// the videos of YouTube arrive no more, as when it stops them
+			case "choke" -> {
+				try {
+					var f = Tube.class.getDeclaredField("browser");
+					f.setAccessible(true);
+					Tube.Browser b = (Tube.Browser) f.get(null);
+					b.call("Network.enable", java.util.Map.of());
+					b.call("Network.setBlockedURLs", java.util.Map.of("urls", arg.equals("on") ? java.util.List.of("*googlevideo.com*") : java.util.List.of()));
+				} catch (ReflectiveOperationException e) {
+					say("choke " + e);
+				}
+			}
+			case "goto" -> Craftware.PAGE.open(arg);
+			case "watch" -> {
+				Tube.last = arg;
+				PhoneUi.go(PhoneUi.App.TUBE);
+			}
 			case "checks" -> {
 				String g = "https://www.google.com/search?q=";
 				String[][] all = {{"minecraft wiki", g + "minecraft+wiki"}, {" minecraft.net ", "https://minecraft.net"}, {"it.wikipedia.org/wiki/Creeper", "https://it.wikipedia.org/wiki/Creeper"}, {"http://a.b/c", "http://a.b/c"},
 						{"file:///C:/x", g + "file%3A%2F%2F%2FC%3A%2Fx"}, {"javascript:alert(1)", g + "javascript%3Aalert%281%29"}, {"3.5", g + "3.5"}, {"perché?", g + "perch%C3%A9%3F"}, {"https://", g + "https%3A%2F%2F"}};
 				int bad = 0;
+				Store.settings.bing = false;
+				var jar = com.google.gson.JsonParser.parseString("[{'name':'a','session':true,'expires':-1,'size':2},{'name':'b','session':false,'expires':9}]").getAsJsonArray();
+				// ran out after a silence; ran out while it still arrives; a slow network; it plays
+				if (!Tube.halted(1100, 9000) || Tube.halted(1100, 500) || !Tube.halted(6100, 500) || Tube.halted(0, 60000) || !Tube.bare("https://m.youtube.com/watch?v=a&t=5s&list=b#x").equals("https://m.youtube.com/watch?v=a&list=b") || !Page.passing(jar).toString().equals("[{\"name\":\"a\"}]")) {
+					bad++;
+					say("BAD halted or cookies " + Page.passing(jar));
+				}
 				for (String[] c : all) if (!Craftware.address(c[0]).equals(c[1])) {
 					bad++;
 					say("BAD " + c[0] + " -> " + Craftware.address(c[0]));

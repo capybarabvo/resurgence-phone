@@ -23,7 +23,8 @@ public final class PhoneScreen extends Screen {
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-		if (!turning) move(minecraft.mouseHandler.xpos() / minecraft.getWindow().getScreenWidth(), minecraft.mouseHandler.ypos() / minecraft.getWindow().getScreenHeight());
+		// a window that was made an icon has no size
+		if (!turning && minecraft.getWindow().getScreenWidth() > 0) move(minecraft.mouseHandler.xpos() / minecraft.getWindow().getScreenWidth(), minecraft.mouseHandler.ypos() / minecraft.getWindow().getScreenHeight());
 	}
 
 	@Override

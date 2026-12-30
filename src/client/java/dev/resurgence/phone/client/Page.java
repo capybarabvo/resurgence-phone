@@ -1,5 +1,6 @@
 package dev.resurgence.phone.client;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -25,7 +26,14 @@ abstract class Page {
 	/** There are no other windows here: what wants one opens in this page. */
 	private static final String ONE_WINDOW = """
 			(()=>{if(window.rpW)return;window.rpW=1;window.open=u=>{if(u)location.href=u;return window};
-			addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[target=_blank],a[target=blank]');if(a)a.target='_self'},true)})()""";
+			addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[target=_blank],a[target=blank]');if(a)a.target='_self'},true);
+			// the list of a menu is a window too, that no picture shows: here it is a part of the page
+			addEventListener('mousedown',e=>{const s=e.target.closest&&e.target.closest('select');if(!s||s.multiple||s.size>1||s.disabled)return;e.preventDefault();s.focus();
+			const d=document.createElement('div'),l=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#0008;display:flex;align-items:center;justify-content:center';
+			l.style.cssText='background:#fff;color:#111;font:17px sans-serif;border-radius:12px;max-height:80%;width:80%;overflow:auto;text-align:left';
+			[...s.options].forEach((o,i)=>{if(o.hidden)return;const r=document.createElement('div'),no=o.disabled||o.parentNode.disabled;r.textContent=o.label;r.style.cssText='padding:12px 16px;border-bottom:1px solid #ddd;'+(no?'color:#999':i===s.selectedIndex?'font-weight:bold':'');
+			if(!no)r.onclick=()=>{if(i===s.selectedIndex)return;s.selectedIndex=i;for(const t of ['input','change'])s.dispatchEvent(new Event(t,{bubbles:true}))};l.appendChild(r)});
+			d.appendChild(l);d.addEventListener('click',()=>d.remove());document.documentElement.appendChild(d)},true)})()""";
 
 	private final String name;
 	private final PhoneUi.App app;
@@ -50,6 +58,8 @@ abstract class Page {
 	/** Only for the worker. */
 	private long painted;
 	private String before = "";
+	/** Cookies that a browser forgets when it closes. For the player it never closed, so they are kept until the game ends, only in memory. */
+	private volatile JsonArray kept = new JsonArray();
 
 	Page(String name, PhoneUi.App app, double scale, boolean mobile) {
 		this.name = name;
@@ -110,6 +120,7 @@ abstract class Page {
 			if (mobile) b.call("Emulation.setUserAgentOverride", Map.of("userAgent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/" + version + ".0.0.0 Mobile Safari/537.36"));
 			b.call("Page.addScriptToEvaluateOnNewDocument", Map.of("source", ONE_WINDOW));
 			b.call("Page.addScriptToEvaluateOnNewDocument", Map.of("source", script()));
+			if (!kept.isEmpty()) b.call("Network.setCookies", Map.of("cookies", kept));
 			shape(b, w, h, 960);
 			b.call("Page.navigate", Map.of("url", url)).get(25, TimeUnit.SECONDS);
 			Minecraft.getInstance().execute(() -> {
@@ -166,8 +177,8 @@ abstract class Page {
 		PhoneUi.dirty();
 	}
 
-	/** Every tick of the game, also in its menus. */
-	void tick() {
+	/** Every frame of the game: 20 pictures a second, as many as the ticks, are too few for a page that moves. */
+	final void show() {
 		Tube.Fresh f = fresh.getAndSet(null);
 		if (f != null) {
 			if (f.from() == browser) {
@@ -177,12 +188,17 @@ abstract class Page {
 			}
 			f.free();
 		}
+	}
+
+	/** Every tick of the game, also in its menus. */
+	void tick() {
 		Tube.Browser b = browser;
 		if (b == null) return;
 		long now = System.currentTimeMillis();
 		if (now - ticked > 2000) answered = now; // the game stood still, not the page
 		ticked = now;
 		boolean here = PhoneUi.app == app && PhoneView.visible();
+		b.rest(!here);
 		if (here || busy()) used = now;
 		else if (now - used > REST) {
 			close();
@@ -198,11 +214,12 @@ abstract class Page {
 			size = fine;
 			shape(b, toldW, toldH, fine);
 		}
-		if (now - answered > 20_000) { // the browser itself does not move any more
+		if (now - answered > 60_000) { // it does not move any more; one that waits for a slow site does not answer either
 			ResurgencePhone.LOG.warn("The page of {} does not answer", name);
+			boolean soon = now - began < 90_000;
 			close();
 			b.kill();
-			state = State.FAILED;
+			if (soon) state = State.FAILED; // otherwise it opens again when somebody looks
 			PhoneUi.dirty();
 			return;
 		}
@@ -260,7 +277,7 @@ abstract class Page {
 			boolean signing = state == State.SIGNING, failed = state == State.FAILED;
 			BufferedImage face = Pictures.own("app/" + icon());
 			if (face != null) ui.app(icon(), face, mid - 16, top, 32, 8);
-			List<String> lines = ui.wrap(PhoneUi.tr(failed ? "tube.failed" : signing ? "page.signing" : "page.opening"), 146, 2.2);
+			List<String> lines = ui.wrap(PhoneUi.tr(failed ? "tube.failed" : signing ? there() : "page.opening"), 146, 2.2);
 			for (int i = 0; i < lines.size(); i++) ui.center(lines.get(i), mid, top + 40 + i * 9, 2.2, PhoneUi.INK);
 			double under = top + 52 + lines.size() * 9;
 			if (failed && PhoneUi.button(PhoneUi.tr("tube.again"), mid, under, 116, PhoneUi.accent())) {
@@ -282,6 +299,11 @@ abstract class Page {
 			looked = System.currentTimeMillis() - 400;
 		}
 		if (ui.wheel != 0) browser.call("Input.dispatchMouseEvent", Map.of("type", "mouseWheel", "x", (ui.mouseX - x) * scale, "y", (ui.mouseY - y) * scale, "deltaX", 0, "deltaY", -110 * ui.wheel));
+	}
+
+	/** What is said while the page is in a window. */
+	String there() {
+		return "page.signing";
 	}
 
 	/** Its picture among the ones of the apps. */
@@ -332,7 +354,22 @@ abstract class Page {
 		seen = new JsonObject();
 		blank = true;
 		pressed = false;
-		if (b != null) b.end();
+		if (b != null) b.call("Network.getAllCookies", Map.of()).orTimeout(1, TimeUnit.SECONDS).whenComplete((c, e) -> {
+			if (e == null && c.has("cookies")) kept = passing(c.getAsJsonArray("cookies"));
+			b.end();
+		});
+	}
+
+	/** The ones without an end, as the browser takes them back. */
+	static JsonArray passing(JsonArray cookies) {
+		JsonArray out = new JsonArray();
+		for (JsonElement e : cookies) {
+			JsonObject c = e.getAsJsonObject().deepCopy();
+			if (!c.get("session").getAsBoolean()) continue;
+			for (String k : new String[] {"expires", "size", "session"}) c.remove(k);
+			out.add(c);
+		}
+		return out;
 	}
 
 	/** The game ends: nothing may stay behind. */

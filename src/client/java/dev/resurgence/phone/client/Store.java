@@ -73,6 +73,10 @@ public final class Store {
 		public boolean musicPc;
 		/** The friends who are near see the screen on the phone in the hand, but nothing private. */
 		public boolean showScreen = true;
+		/** The browser searches with Bing instead of Google. */
+		public boolean bing;
+		/** A video that YouTube stops goes on in a window without asking. */
+		public boolean tubeWindow;
 	}
 
 	public static final class Message {

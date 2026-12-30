@@ -474,7 +474,7 @@
   "resurgence_phone.code.numbers": "My code is a PIN",
   "resurgence_phone.code.type": "Type on the keyboard",
   "resurgence_phone.app.craftube": "CrafTube",
-  "resurgence_phone.tube.refused": "YouTube does not give this video to the phone. Try to sign in with your account, or open it in the browser.",
+  "resurgence_phone.tube.refused": "After about a minute YouTube stops the videos in the phone. In a window they go on, from the same point.",
   "resurgence_phone.set.font": "Font",
   "resurgence_phone.font.usual": "Modern",
   "resurgence_phone.font.looking": "Looking for fonts...",
@@ -489,8 +489,8 @@
   "resurgence_phone.page.signing": "Sign in in the window that has opened. Close it when you are done: the phone goes on by itself.",
   "resurgence_phone.web.search": "Search with Resurgence",
   "resurgence_phone.web.go": "Search",
-  "resurgence_phone.web.asks": "Google wants to know if you are a person: answer above.",
-  "resurgence_phone.web.other": "Search with Bing",
+  "resurgence_phone.web.asks": "The site wants to know if you are a person: answer above. If it asks again, open it in a window with the button at the top.",
+  "resurgence_phone.web.other": "Always use Bing",
   "resurgence_phone.set.voice": "Voice of the AI",
   "resurgence_phone.ai.usual": "The one of your language",
   "resurgence_phone.ai.voices": "Looking for the voices...",
@@ -532,5 +532,10 @@
   "resurgence_phone.gif.wait": "Preparing the GIF...",
   "resurgence_phone.gif.ready": "GIF ready: tap it to send it",
   "resurgence_phone.gif.bad": "The GIF cannot be read",
-  "resurgence_phone.gif.link": "First copy the link of a GIF"
+  "resurgence_phone.gif.link": "First copy the link of a GIF",
+  "resurgence_phone.web.google": "Search with: Google",
+  "resurgence_phone.web.bing": "Search with: Bing",
+  "resurgence_phone.web.there": "The page is in the window that opened. When you close it you come back here.",
+  "resurgence_phone.tube.alone": "Automatic window: yes",
+  "resurgence_phone.tube.asked": "Automatic window: no"
 }
